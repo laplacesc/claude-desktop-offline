@@ -4,6 +4,10 @@
 
 Portable single-file Windows offline installer, official package downloader, and clean uninstaller for **Claude Desktop**.
 
+> **相关项目**：需要 **ChatGPT Desktop** 同款便携离线安装器？欢迎查看姊妹项目 [**ChatGPT Offline**](https://github.com/laplacesc/chatgpt-offline) —— 同样基于 Tauri 2 + Rust 原生 WinRT/Win32 架构的绿色单文件 ChatGPT 桌面端离线安装、跨盘迁移、官方包下载与安全卸载工具。
+>
+> **Related**: Looking for the same portable offline installer for **ChatGPT Desktop**? Check out our sister project [**ChatGPT Offline**](https://github.com/laplacesc/chatgpt-offline) — a single-file Windows offline installer, drive migrator, official package downloader, and clean uninstaller built with the same Tauri 2 + Rust native WinRT/Win32 architecture.
+
 ---
 
 ## 中文说明
