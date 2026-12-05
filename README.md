@@ -19,7 +19,7 @@
   - **自定义 NTFS 盘符迁移**：支持在任意剩余空间 `>= 3.00 GiB`（`3,221,225,472` 字节精确判定）的固定 NTFS 盘符上安装或迁移，并支持无外部 License 的全用户预置（`ProvisionPackageForAllUsersAsync`）。
   - **精准进程与服务清理**：卸载依次移除 MSIX 包、全用户预置、`CoworkVMService` 服务及孤立注册表项、遗留 Squirrel（`%LOCALAPPDATA%\AnthropicClaude`）安装与 4 个执行别名；终止自有进程时明确排除 `claude-code-helper`，默认保留 `~/.claude`、应用数据、`ANTHROPIC_*` 环境变量与外部防火墙规则（均提供可选清理开关）。
 - **官方包两段式安全下载器**：显式解析 `https://claude.ai/api/desktop/win32/{x64|arm64}/msix/latest/redirect` 的 `307 Location` 至 `downloads.claude.ai`，对目标 URL 执行 `HEAD` 查询获取 `Content-Length` 与十六进制 MD5 `ETag`，下载并完成签名校验后原子落盘至 `./pkg`。
-- **现代双语界面**：采用 **Claude 暖陶土（Terracotta `#D97757`）** 桌面界面，支持 `zh-CN` / `en-US` 切换、跟随系统/浅色/深色主题切换以及 `.msix` / `.msixbundle` 拖拽识别。
+- **桌面工作台双语界面**：采用 **Anthropic Warm Paper Craft（暖陶土 `#D97757` / `#E08364`）** 桌面工作台布局——全局顶栏实时展示宿主机状态、左侧导航栏常驻便携模式卡片、窗口级 `.msix` / `.msixbundle` 拖放遮罩识别、底部固定操作栏与可展开 6 步任务抽屉；支持实时 `zh-CN` / `en-US` 与跟随系统/浅色/深色主题切换，零外部 CDN 字体依赖。
 
 ---
 
@@ -30,19 +30,19 @@ Claude-Offline-portable/
 ├── Claude-Offline.exe   # 主程序（无参启动 GUI，带子命令运行 CLI）
 ├── pkg/                 # 离线安装包目录（按 Claude-<arch>.msix → Claude.msix → 最新 .msix 优先级自动识别）
 ├── log/                 # 每次安装/卸载的带时间戳诊断日志
-└── config.json          # 便携偏好设置（语言、主题、默认盘符与架构）
+└── config.json          # 便携偏好设置（语言、主题、上次选择的安装盘符）
 ```
 
 ---
 
 ## 图形界面（GUI）使用
 
-双击运行 `Claude-Offline.exe`：
+双击运行 `Claude-Offline.exe`，顶部状态栏全局展示已安装版本、Windows 版本与架构、管理员权限、旁加载状态及语言/主题切换，左侧导航栏底部常驻便携模式与 `./pkg` 快捷入口：
 
-1. **安装与更新（Install & Update）**：查看系统版本、当前已装版本、旁加载策略与权限状态；拖入或浏览 `.msix`/`.msixbundle` 安装包，选择目标 NTFS 盘符并一键安装、升级、迁移或原地降级。
-2. **下载安装包（Download）**：选择 `x64` 或 `arm64` 架构，下载并校验官方 MSIX 到 `./pkg`，完成后可一键转入安装流程。
-3. **卸载与清理（Uninstall & Cleanup）**：查看当前安装包、全用户预置包、`CoworkVMService` 与遗留 Squirrel 清单，可选勾选删除用户数据、`~/.claude` 配置或 `ANTHROPIC_*` 环境变量后执行安全卸载。
-4. **运行日志（Logs & Diagnostics）**：查看便携上下文路径、搜索/按级别过滤历史日志、复制诊断摘要或打开日志文件夹。
+1. **安装与更新（Install & Update）**：支持窗口任意区域拖入或浏览 `.msix`/`.msixbundle` 安装包，自动校验 Anthropic EV 签名、版本关系（全新安装/升级/重装/降级）与 `CoworkVMService` 提权需求；在带容量进度条与「已安装于此盘」标识的 NTFS 盘符卡中选择目标盘符，并通过底部可展开的 6 步任务抽屉实时查看进度与 `HRESULT` 错误说明。
+2. **下载安装包（Download）**：选择 `x64` 或 `arm64` 架构（自动标注本机推荐架构），展示官方重定向通道与 4 项实时遥测（已下载、速率、预计剩余、校验阶段），完成校验后可一键「前往安装」。
+3. **卸载与清理（Uninstall & Cleanup）**：顶部 5 项实时资产清单展示 MSIX 应用包、全用户预置、`CoworkVMService`、遗留 Squirrel 与自有运行进程；默认仅安全终止关联进程（排除 `claude-code-helper`），并分区展示 3 项默认不勾选的高风险清理项（应用数据、`~/.claude` 标注高风险、已探测的 `ANTHROPIC_*` 环境变量）与安全边界说明。
+4. **运行日志（Logs & Diagnostics）**：满高左右分栏诊断工作台，左侧支持文件名检索与操作类型标签（安装/卸载/下载），右侧提供 `全部`/`INFO`/`WARN`/`ERROR` 级别过滤、自动换行、行号与级别着色、一键复制日志正文与完整诊断摘要，以及快捷打开 `pkg/` 与 `log/` 目录。
 
 ### 界面截图
 
@@ -54,9 +54,9 @@ Claude-Offline-portable/
 |---|---|
 | ![官方包下载](docs/screenshots/download.png) | ![卸载与清理](docs/screenshots/uninstall.png) |
 
-| 运行日志与诊断 | |
-|---|---|
-| ![运行日志与诊断](docs/screenshots/logs.png) | |
+**运行日志与诊断**
+
+![运行日志与诊断](docs/screenshots/logs.png)
 
 ---
 
@@ -102,7 +102,7 @@ Claude-Offline-portable/
 │   ├── claude-core/    # 纯 Rust 领域逻辑（便携路径、MSIX 解析与 EV 信任策略、下载器、状态机、错误码）
 │   └── claude-win/     # Windows 原生 WinRT/Win32 适配层与 ACL 限权命名管道 UAC 提权 Worker
 ├── src-tauri/          # Tauri 2 桌面宿主、IPC 命令与 clap CLI 入口
-├── ui/                 # React + TypeScript + Tailwind v4 前端界面
+├── ui/                 # React 19 + TypeScript + Tailwind v4 桌面工作台前端
 └── .github/workflows/  # Windows x64 / arm64 自动测试与便携包构建发布流水线
 ```
 

@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { openPath } from "@tauri-apps/plugin-opener";
 import { t } from "../i18n";
 import { formatBytes, type HostStatus, type Language, type LogFileEntry } from "../types";
+import { CheckIcon, CopyIcon, FolderIcon, RefreshIcon, SearchIcon } from "./Icons";
 
 interface Props {
   lang: Language;
@@ -11,6 +12,49 @@ interface Props {
   selectedLogContent: string;
   onRefresh: () => Promise<void>;
   onSelectLog: (name: string) => Promise<void>;
+}
+
+type LogLevelFilter = "ALL" | "INFO" | "WARN" | "ERROR";
+type ParsedLevel = "INFO" | "WARN" | "ERROR" | "OTHER";
+
+interface ParsedLogLine {
+  lineNo: number;
+  raw: string;
+  level: ParsedLevel;
+}
+
+function inferLogLevel(line: string): ParsedLevel {
+  if (/\b(ERROR|ERR|FATAL)\b/i.test(line)) return "ERROR";
+  if (/\b(WARN|WARNING)\b/i.test(line)) return "WARN";
+  if (/\bINFO\b/i.test(line)) return "INFO";
+  return "OTHER";
+}
+
+function inferLogTag(fileName: string, lang: Language): { label: string; className: string } {
+  const s = t(lang);
+  const lower = fileName.toLowerCase();
+  if (lower.startsWith("uninstall")) {
+    return {
+      label: s.logsTagUninstall,
+      className: "bg-[var(--status-danger-soft)] text-[var(--status-danger)]",
+    };
+  }
+  if (lower.startsWith("download")) {
+    return {
+      label: s.logsTagDownload,
+      className: "bg-[var(--status-success-soft)] text-[var(--status-success)]",
+    };
+  }
+  if (lower.startsWith("install")) {
+    return {
+      label: s.logsTagInstall,
+      className: "bg-[var(--accent-soft)] text-[var(--accent)]",
+    };
+  }
+  return {
+    label: s.logsTagOther,
+    className: "bg-[var(--surface-well)] text-[var(--ink-muted)]",
+  };
 }
 
 export function LogsView({
@@ -23,7 +67,31 @@ export function LogsView({
   onSelectLog,
 }: Props) {
   const s = t(lang);
-  const [copied, setCopied] = useState(false);
+  const [copiedDiag, setCopiedDiag] = useState(false);
+  const [copiedLog, setCopiedLog] = useState(false);
+  const [fileQuery, setFileQuery] = useState("");
+  const [levelFilter, setLevelFilter] = useState<LogLevelFilter>("ALL");
+  const [wordWrap, setWordWrap] = useState(true);
+
+  const filteredLogs = useMemo(() => {
+    const q = fileQuery.trim().toLowerCase();
+    if (!q) return logs;
+    return logs.filter((entry) => entry.file_name.toLowerCase().includes(q));
+  }, [logs, fileQuery]);
+
+  const parsedLines = useMemo<ParsedLogLine[]>(() => {
+    if (!selectedLogContent) return [];
+    return selectedLogContent.split(/\r?\n/).map((raw, i) => ({
+      lineNo: i + 1,
+      raw,
+      level: inferLogLevel(raw),
+    }));
+  }, [selectedLogContent]);
+
+  const visibleLines = useMemo(() => {
+    if (levelFilter === "ALL") return parsedLines;
+    return parsedLines.filter((line) => line.level === levelFilter);
+  }, [parsedLines, levelFilter]);
 
   const handleCopyDiagnostic = async () => {
     const installed = host.installed_packages
@@ -45,88 +113,261 @@ export function LogsView({
 
     try {
       await navigator.clipboard.writeText(summary);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
+      setCopiedDiag(true);
+      setTimeout(() => setCopiedDiag(false), 1800);
     } catch {
-      // Clipboard API unavailable in headless/restricted context
+      // Clipboard API unavailable in restricted context
     }
   };
 
+  const handleCopyContent = async () => {
+    if (!selectedLogContent) return;
+    try {
+      await navigator.clipboard.writeText(selectedLogContent);
+      setCopiedLog(true);
+      setTimeout(() => setCopiedLog(false), 1600);
+    } catch {
+      // ignore
+    }
+  };
+
+  const renderLogLine = (line: ParsedLogLine) => {
+    const match = line.raw.match(/^(\[[^\]]+\]\s+)(INFO|WARN|WARNING|ERROR|ERR|FATAL)(\s+.*)$/i);
+    if (!match) {
+      return <span className="text-[var(--ink-primary)]">{line.raw || " "}</span>;
+    }
+    const [, timestamp, levelWord, rest] = match;
+    const upper = levelWord.toUpperCase();
+    const levelClass =
+      upper.startsWith("ERR") || upper === "FATAL"
+        ? "text-[var(--status-danger)] font-semibold"
+        : upper.startsWith("WARN")
+          ? "text-[var(--status-warn)] font-semibold"
+          : "text-[var(--status-success)] font-semibold";
+    return (
+      <>
+        <span className="text-[var(--ink-muted)]">{timestamp}</span>
+        <span className={levelClass}>{levelWord}</span>
+        <span className="text-[var(--ink-primary)]">{rest}</span>
+      </>
+    );
+  };
+
+  const filterButtons: { id: LogLevelFilter; label: string }[] = [
+    { id: "ALL", label: s.logsLevelAll },
+    { id: "INFO", label: "INFO" },
+    { id: "WARN", label: "WARN" },
+    { id: "ERROR", label: "ERROR" },
+  ];
+
   return (
-    <div className="rounded-2xl border border-[var(--claude-border)] bg-[var(--claude-surface)] p-4 space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-base font-semibold">{s.logsTitle}</h2>
-        <div className="flex flex-wrap items-center gap-2">
+    <div className="flex-1 min-h-0 flex flex-col px-6 py-4 gap-3 overflow-hidden">
+      {/* Top Action Toolbar */}
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-[18px] font-semibold tracking-tight text-[var(--ink-primary)]">
+          {s.logsTitle}
+        </h2>
+
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={handleCopyDiagnostic}
-            className="text-xs px-3 py-1.5 rounded-lg border border-[var(--claude-border)] hover:bg-[var(--claude-surface-subtle)] transition"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)] hover:bg-[var(--accent)]/18 text-xs font-medium text-[var(--accent)] transition whitespace-nowrap"
           >
-            {copied ? s.logsCopiedDiag : s.logsCopyDiag}
+            {copiedDiag ? <CheckIcon className="w-3.5 h-3.5" /> : <CopyIcon className="w-3.5 h-3.5" />}
+            <span>{copiedDiag ? s.logsCopiedDiag : s.logsCopyDiag}</span>
           </button>
+
           <button
             type="button"
             onClick={() => openPath(host.portable_paths.pkg_dir)}
-            className="text-xs px-3 py-1.5 rounded-lg border border-[var(--claude-border)] hover:bg-[var(--claude-surface-subtle)] transition"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-panel)] hover:bg-[var(--surface-well)] text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition whitespace-nowrap"
           >
-            {s.openPkgDir}
+            <FolderIcon className="w-3.5 h-3.5" />
+            <span>{s.openPkgDir}</span>
           </button>
+
           <button
             type="button"
             onClick={() => openPath(host.portable_paths.log_dir)}
-            className="text-xs px-3 py-1.5 rounded-lg border border-[var(--claude-border)] hover:bg-[var(--claude-surface-subtle)] transition"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-panel)] hover:bg-[var(--surface-well)] text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition whitespace-nowrap"
           >
-            {s.logsOpenDir}
+            <FolderIcon className="w-3.5 h-3.5" />
+            <span>{s.logsOpenDir}</span>
           </button>
+
           <button
             type="button"
             onClick={onRefresh}
-            className="text-xs px-3 py-1.5 rounded-lg border border-[var(--claude-border)] hover:bg-[var(--claude-surface-subtle)] transition"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-panel)] hover:bg-[var(--surface-well)] text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition whitespace-nowrap"
           >
-            {s.logsRefresh}
+            <RefreshIcon className="w-3.5 h-3.5" />
+            <span>{s.logsRefresh}</span>
           </button>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 min-h-[380px]">
-        <div className="rounded-xl border border-[var(--claude-border)] bg-[var(--claude-surface-subtle)] p-2 space-y-1 overflow-y-auto max-h-[420px]">
-          {logs.length === 0 ? (
-            <div className="p-4 text-center text-xs text-[var(--claude-muted)]">{s.logsEmpty}</div>
-          ) : (
-            logs.map((entry) => (
-              <button
-                key={entry.file_name}
-                type="button"
-                onClick={() => onSelectLog(entry.file_name)}
-                className={`w-full text-left rounded-lg px-2.5 py-2 text-xs transition ${
-                  selectedLogName === entry.file_name
-                    ? "bg-[var(--claude-accent)] text-white"
-                    : "hover:bg-[var(--claude-surface)]"
-                }`}
-              >
-                <div className="font-mono truncate">{entry.file_name}</div>
-                <div
-                  className={`text-[11px] mt-0.5 ${
-                    selectedLogName === entry.file_name ? "text-white/80" : "text-[var(--claude-muted)]"
-                  }`}
-                >
-                  {formatBytes(entry.size_bytes)} · {new Date(entry.modified_epoch_secs * 1000).toLocaleString()}
-                </div>
-              </button>
-            ))
-          )}
+      {/* Full-Height Split Workbench */}
+      <div className="flex-1 min-h-0 flex rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] overflow-hidden">
+        {/* Left File List Pane */}
+        <div className="w-[252px] shrink-0 border-r border-[var(--border-hairline)] bg-[var(--surface-subtle)] flex flex-col min-h-0">
+          <div className="p-2.5 border-b border-[var(--border-hairline)] shrink-0">
+            <div className="relative flex items-center">
+              <SearchIcon className="w-3.5 h-3.5 text-[var(--ink-muted)] absolute left-2.5 pointer-events-none" />
+              <input
+                type="text"
+                value={fileQuery}
+                onChange={(e) => setFileQuery(e.target.value)}
+                placeholder={s.logsFilterPlaceholder}
+                className="w-full pl-8 pr-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-panel)] text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[var(--accent)]"
+              />
+            </div>
+          </div>
+
+          <div className="flex-1 min-h-0 overflow-y-auto cw-scroll p-2 space-y-1">
+            {filteredLogs.length === 0 ? (
+              <div className="p-5 text-center text-xs text-[var(--ink-muted)]">{s.logsEmpty}</div>
+            ) : (
+              filteredLogs.map((entry) => {
+                const active = selectedLogName === entry.file_name;
+                const tag = inferLogTag(entry.file_name, lang);
+                return (
+                  <button
+                    key={entry.file_name}
+                    type="button"
+                    onClick={() => onSelectLog(entry.file_name)}
+                    className={`relative w-full text-left rounded-xl px-3 py-2.5 transition border ${
+                      active
+                        ? "bg-[var(--accent-soft)] border-[var(--accent-border)]"
+                        : "bg-transparent border-transparent hover:bg-[var(--surface-panel)]"
+                    }`}
+                  >
+                    {active && (
+                      <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-[var(--accent)]" />
+                    )}
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span
+                        className={`font-mono-tabular text-xs truncate ${
+                          active
+                            ? "text-[var(--accent)] font-semibold"
+                            : "text-[var(--ink-primary)] font-medium"
+                        }`}
+                        title={entry.file_name}
+                      >
+                        {entry.file_name}
+                      </span>
+                      <span
+                        className={`shrink-0 px-1.5 py-0.5 rounded text-[10px] font-medium whitespace-nowrap ${tag.className}`}
+                      >
+                        {tag.label}
+                      </span>
+                    </div>
+                    <div className="text-[11px] font-mono-tabular text-[var(--ink-muted)] mt-1">
+                      {formatBytes(entry.size_bytes)} ·{" "}
+                      {new Date(entry.modified_epoch_secs * 1000).toLocaleTimeString([], {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                        second: "2-digit",
+                      })}
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
         </div>
 
-        <div className="md:col-span-2 rounded-xl border border-[var(--claude-border)] bg-[var(--claude-bg)] p-3 overflow-auto max-h-[420px]">
-          {selectedLogName ? (
-            <pre className="text-[11px] font-mono whitespace-pre-wrap break-all leading-relaxed">
-              {selectedLogContent}
-            </pre>
-          ) : (
-            <div className="h-full flex items-center justify-center text-xs text-[var(--claude-muted)]">
-              {s.logsSelectHint}
+        {/* Right Log Viewer Pane */}
+        <div className="flex-1 min-w-0 flex flex-col min-h-0 bg-[var(--surface-panel)]">
+          {/* Sub-header */}
+          <div className="shrink-0 px-3.5 py-2 border-b border-[var(--border-hairline)] bg-[var(--surface-subtle)] flex items-center justify-between gap-3">
+            <div
+              className="font-mono-tabular text-xs font-semibold text-[var(--ink-primary)] truncate min-w-0 flex-1"
+              title={selectedLogName ?? undefined}
+            >
+              {selectedLogName ?? "—"}
             </div>
-          )}
+
+            <div className="shrink-0 flex items-center gap-2">
+              {/* Non-wrapping Level Filter Pills */}
+              <div
+                role="group"
+                aria-label="Log Level Filter"
+                className="inline-flex items-center rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-well)] p-0.5 shrink-0"
+              >
+                {filterButtons.map((btn) => {
+                  const active = levelFilter === btn.id;
+                  return (
+                    <button
+                      key={btn.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setLevelFilter(btn.id)}
+                      className={`px-2 py-0.5 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 transition ${
+                        active
+                          ? "bg-[var(--surface-panel)] text-[var(--ink-primary)] shadow-[0_1px_2px_rgba(0,0,0,0.05)]"
+                          : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                      }`}
+                    >
+                      {btn.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--ink-secondary)] cursor-pointer whitespace-nowrap shrink-0">
+                <input
+                  type="checkbox"
+                  checked={wordWrap}
+                  onChange={(e) => setWordWrap(e.target.checked)}
+                  className="cw-checkbox"
+                />
+                <span>{s.logsWordWrap}</span>
+              </label>
+              <button
+                type="button"
+                disabled={!selectedLogContent}
+                onClick={handleCopyContent}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-panel)] hover:bg-[var(--surface-well)] text-[11px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] disabled:opacity-45 transition whitespace-nowrap shrink-0"
+              >
+                {copiedLog ? <CheckIcon className="w-3 h-3" /> : <CopyIcon className="w-3 h-3" />}
+                <span>{copiedLog ? s.logsCopiedContent : s.logsCopyContent}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Monospace Line-Numbered Log Output */}
+          <div className="flex-1 min-h-0 overflow-auto cw-scroll px-3 py-2.5 font-mono-tabular text-[12px] leading-[1.65] select-text">
+            {!selectedLogName ? (
+              <div className="h-full flex items-center justify-center text-xs font-sans text-[var(--ink-muted)]">
+                {s.logsSelectHint}
+              </div>
+            ) : visibleLines.length === 0 ? (
+              <div className="h-full flex items-center justify-center text-xs font-sans text-[var(--ink-muted)]">
+                {s.logsNoMatch}
+              </div>
+            ) : (
+              <div className={wordWrap ? "w-full" : "min-w-max"}>
+                {visibleLines.map((line) => (
+                  <div
+                    key={line.lineNo}
+                    className="flex items-start hover:bg-[var(--surface-subtle)] rounded px-1"
+                  >
+                    <span className="w-8 shrink-0 text-right pr-3 select-none text-[11px] text-[var(--ink-muted)]/60">
+                      {line.lineNo}
+                    </span>
+                    <span
+                      className={
+                        wordWrap ? "whitespace-pre-wrap break-all flex-1" : "whitespace-pre flex-1"
+                      }
+                    >
+                      {renderLogLine(line)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </div>
