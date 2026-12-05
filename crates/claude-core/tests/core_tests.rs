@@ -448,20 +448,14 @@ fn disk_space_threshold_rejects_2_96_gib() {
 #[test]
 fn portable_readonly_fallback_and_logger_integrity() {
     let tmp = TempDir::new().unwrap();
-    let ro_exe_dir = tmp.path().join("ro");
-    fs::create_dir_all(&ro_exe_dir).unwrap();
-    let mut perms = fs::metadata(&ro_exe_dir).unwrap().permissions();
-    perms.set_readonly(true);
-    fs::set_permissions(&ro_exe_dir, perms.clone()).unwrap();
+    // On Windows NTFS, FILE_ATTRIBUTE_READONLY on a directory does not block file creation,
+    // so use a regular file path to deterministically fail the directory write probe cross-platform.
+    let ro_exe_dir = tmp.path().join("ro_unwritable");
+    fs::write(&ro_exe_dir, b"not-a-directory").unwrap();
 
     let temp_base = tmp.path().join("temp");
     fs::create_dir_all(&temp_base).unwrap();
     let paths = PortablePaths::resolve_from(&ro_exe_dir, &temp_base);
-
-    // Restore permissions before TempDir cleanup
-    perms.set_readonly(false);
-    fs::set_permissions(&ro_exe_dir, perms).unwrap();
-
     assert!(paths.read_only_mode);
     assert_eq!(paths.pkg_dir, ro_exe_dir.join("pkg"));
     assert!(paths.log_dir.starts_with(&temp_base));
