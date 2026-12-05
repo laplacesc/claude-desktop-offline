@@ -1,0 +1,84 @@
+name: CI & Portable Release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  verify-and-build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Install Rust targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc,aarch64-pc-windows-msvc
+
+      - name: Build UI
+        working-directory: ui
+        run: |
+          npm ci
+          npm run build
+
+      - name: Run Workspace Tests
+        run: cargo test --workspace --locked
+
+      - name: Build x64 Portable Binary
+        run: cargo build --release --locked --target x86_64-pc-windows-msvc -p claude-offline
+
+      - name: Build arm64 Portable Binary
+        run: cargo build --release --locked --target aarch64-pc-windows-msvc -p claude-offline
+
+      - name: Package Portable Archives
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+
+          foreach ($arch in @(
+            @{ name = "x64"; target = "x86_64-pc-windows-msvc" },
+            @{ name = "arm64"; target = "aarch64-pc-windows-msvc" }
+          )) {
+            $stage = "dist/stage-$($arch.name)"
+            New-Item -ItemType Directory -Force -Path "$stage/pkg" | Out-Null
+            Copy-Item "target/$($arch.target)/release/Claude-Offline.exe" "$stage/Claude-Offline.exe"
+            Copy-Item "README.md" "$stage/README.md"
+            Copy-Item "LICENSE" "$stage/LICENSE"
+            New-Item -ItemType File -Force -Path "$stage/pkg/.gitkeep" | Out-Null
+
+            $zipName = "Claude-Offline-win-$($arch.name).zip"
+            Compress-Archive -Path "$stage/*" -DestinationPath "dist/$zipName" -Force
+            Remove-Item -Recurse -Force $stage
+          }
+
+          Get-FileHash dist/*.zip -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } |
+            Set-Content -Encoding utf8 dist/SHA256SUMS.txt
+
+      - name: Upload Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: claude-offline-portable
+          path: dist/*
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true

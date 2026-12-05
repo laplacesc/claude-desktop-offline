@@ -1,0 +1,22 @@
+# Rust / Cargo
+/target/
+**/*.rs.bk
+
+# Node / UI
+ui/node_modules/
+ui/dist/
+
+# Portable runtime artifacts & downloaded MSIX payloads
+pkg/*.msix
+pkg/*.msixbundle
+log/*.log
+config.json
+dist/
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/
+src-tauri/gen/

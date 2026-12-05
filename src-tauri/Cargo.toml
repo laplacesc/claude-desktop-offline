@@ -1,0 +1,27 @@
+[package]
+name = "claude-offline"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Portable Windows offline installer and manager for Claude Desktop"
+default-run = "Claude-Offline"
+
+[[bin]]
+name = "Claude-Offline"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+claude-core = { path = "../crates/claude-core" }
+claude-win = { path = "../crates/claude-win" }
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+tokio.workspace = true
+tokio-util.workspace = true
+uuid.workspace = true
