@@ -259,7 +259,7 @@ where
     let stage_dir = out_dir.join(format!(".claude-offline-dl-{}", uuid::Uuid::new_v4()));
     fs::create_dir_all(&stage_dir)?;
     let _guard = TempDirGuard(stage_dir.clone());
-    let temp_file_path = stage_dir.join(format!("{file_name}.part"));
+    let temp_file_path = stage_dir.join(&file_name);
 
     let client = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(20))

@@ -107,7 +107,20 @@ impl MockPlatform {
 }
 
 impl AuthenticodeVerifier for MockPlatform {
-    fn verify_file(&self, _path: &Path) -> Result<SignatureInfo, AppError> {
+    fn verify_file(&self, path: &Path) -> Result<SignatureInfo, AppError> {
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_ascii_lowercase())
+            .unwrap_or_default();
+        if ext != "msix" && ext != "msixbundle" {
+            return Ok(SignatureInfo {
+                is_valid: false,
+                status: "0x800B0003".to_string(),
+                signer_subject: None,
+                detail: "WinVerifyTrust failed with status 0x800B0003 (requires .msix/.msixbundle)".to_string(),
+            });
+        }
         let s = self.state.lock().unwrap();
         Ok(SignatureInfo {
             is_valid: s.sig_valid,

@@ -15,6 +15,8 @@ import { TaskProgressDrawer } from "./TaskProgressDrawer";
 
 interface Props {
   inventory: UninstallInventory | null;
+  inventoryLoading: boolean;
+  inventoryError: StructuredError | null;
   lang: Language;
   busy: boolean;
   steps: DeploymentStepEvent[];
@@ -26,6 +28,8 @@ interface Props {
 
 export function UninstallView({
   inventory,
+  inventoryLoading,
+  inventoryError,
   lang,
   busy,
   steps,
@@ -114,12 +118,14 @@ export function UninstallView({
           </div>
           <button
             type="button"
-            disabled={busy}
+            disabled={busy || inventoryLoading}
             onClick={onRefresh}
             className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-panel)] hover:bg-[var(--surface-well)] text-xs font-medium text-[var(--ink-primary)] disabled:opacity-50 transition"
           >
-            <RefreshIcon className="w-3.5 h-3.5 text-[var(--ink-secondary)]" />
-            <span>{s.uninstallRefresh}</span>
+            <RefreshIcon
+              className={`w-3.5 h-3.5 text-[var(--ink-secondary)] ${inventoryLoading ? "animate-spin" : ""}`}
+            />
+            <span>{inventoryLoading ? s.uninstallRefreshing : s.uninstallRefresh}</span>
           </button>
         </div>
 
@@ -131,6 +137,24 @@ export function UninstallView({
             </span>
             <span>{s.uninstallInventoryLive}</span>
           </div>
+
+          {inventoryError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-[var(--status-danger-border)] bg-[var(--status-danger-soft)] px-3.5 py-2.5 text-xs text-[var(--status-danger)] flex items-start gap-2"
+            >
+              <AlertIcon className="w-4 h-4 shrink-0 mt-0.5" />
+              <div className="min-w-0 space-y-0.5">
+                <div className="font-medium">{s.uninstallInventoryFailed}</div>
+                <div className="font-mono-tabular text-[11px] break-all opacity-90">
+                  {inventoryError.message}
+                </div>
+                {inventoryError.hint && (
+                  <div className="text-[11px] opacity-85">{inventoryError.hint}</div>
+                )}
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
             {inventoryCards.map((card) => (
@@ -146,7 +170,7 @@ export function UninstallView({
                   {inventory ? card.value : "—"}
                 </div>
                 <div className="text-[11px] font-mono-tabular text-[var(--ink-muted)] truncate">
-                  {inventory ? card.sub : "…"}
+                  {inventory ? card.sub : inventoryLoading ? "…" : "—"}
                 </div>
               </div>
             ))}

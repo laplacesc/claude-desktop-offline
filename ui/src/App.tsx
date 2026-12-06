@@ -72,6 +72,8 @@ export function App() {
   const [downloadError, setDownloadError] = useState<StructuredError | null>(null);
 
   const [inventory, setInventory] = useState<UninstallInventory | null>(null);
+  const [inventoryLoading, setInventoryLoading] = useState(false);
+  const [inventoryError, setInventoryError] = useState<StructuredError | null>(null);
   const [uninstallBusy, setUninstallBusy] = useState(false);
   const [uninstallSteps, setUninstallSteps] = useState<DeploymentStepEvent[]>([]);
   const [uninstallResult, setUninstallResult] = useState<UninstallResult | null>(null);
@@ -100,8 +102,16 @@ export function App() {
   }, []);
 
   const refreshInventory = useCallback(async (l: Language) => {
-    const inv = await invoke<UninstallInventory>("get_uninstall_inventory", { lang: l });
-    setInventory(inv);
+    setInventoryLoading(true);
+    setInventoryError(null);
+    try {
+      const inv = await invoke<UninstallInventory>("get_uninstall_inventory", { lang: l });
+      setInventory(inv);
+    } catch (err) {
+      setInventoryError(parseStructuredError(err));
+    } finally {
+      setInventoryLoading(false);
+    }
   }, []);
 
   const refreshLogs = useCallback(async () => {
@@ -550,6 +560,8 @@ export function App() {
           {tab === "uninstall" && (
             <UninstallView
               inventory={inventory}
+              inventoryLoading={inventoryLoading}
+              inventoryError={inventoryError}
               lang={lang}
               busy={uninstallBusy}
               steps={uninstallSteps}

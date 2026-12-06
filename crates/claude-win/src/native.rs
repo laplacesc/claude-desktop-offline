@@ -21,7 +21,7 @@ mod win_native {
         PackageVolume,
     };
     use windows::Win32::Foundation::{
-        CloseHandle, ERROR_NO_MORE_FILES, ERROR_SERVICE_DOES_NOT_EXIST,
+        CloseHandle, ERROR_INVALID_PARAMETER, ERROR_NO_MORE_FILES, ERROR_SERVICE_DOES_NOT_EXIST,
         ERROR_SERVICE_MARKED_FOR_DELETE, GetLastError, HANDLE, HLOCAL, HWND, LPARAM, LocalFree,
         MAX_PATH, WPARAM,
     };
@@ -58,7 +58,8 @@ mod win_native {
         CloseServiceHandle, ControlService, DeleteService, OpenSCManagerW, OpenServiceW,
         QueryServiceStatusEx, SC_MANAGER_ALL_ACCESS, SC_MANAGER_CONNECT, SC_STATUS_PROCESS_INFO,
         SERVICE_ALL_ACCESS, SERVICE_CONTROL_STOP, SERVICE_QUERY_STATUS, SERVICE_RUNNING,
-        SERVICE_STATUS, SERVICE_STATUS_PROCESS, SERVICE_STOP_PENDING, SERVICE_STOPPED,
+        SERVICE_STATUS, SERVICE_STATUS_PROCESS, SERVICE_STOP, SERVICE_STOP_PENDING,
+        SERVICE_STOPPED,
     };
     use windows::Win32::System::SystemInformation::{
         GetNativeSystemInfo, PROCESSOR_ARCHITECTURE_AMD64, PROCESSOR_ARCHITECTURE_ARM64,
@@ -274,13 +275,6 @@ mod win_native {
             w!("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WindowsUpdate\\Auto Update\\RebootRequired"),
         ) {
             reasons.push("WindowsUpdate\\RebootRequired".to_string());
-        }
-        if reg_value_exists(
-            HKEY_LOCAL_MACHINE,
-            w!("SYSTEM\\CurrentControlSet\\Control\\Session Manager"),
-            w!("PendingFileRenameOperations"),
-        ) {
-            reasons.push("SessionManager\\PendingFileRenameOperations".to_string());
         }
         ServicingStatus {
             pending_reboot: !reasons.is_empty(),
@@ -702,8 +696,10 @@ mod win_native {
             let pm = PackageManager::new()
                 .map_err(|e| AppError::Other(format!("PackageManager::new failed: {e}")))?;
             let pkgs = pm
-                .FindPackages()
-                .map_err(|e| AppError::Other(format!("FindPackages failed: {e}")))?;
+                .FindPackagesByUserSecurityId(&HSTRING::new())
+                .map_err(|e| {
+                    AppError::Other(format!("FindPackagesByUserSecurityId failed: {e}"))
+                })?;
             let mut out = Vec::new();
             for pkg in pkgs {
                 let Ok(id) = pkg.Id() else { continue };
@@ -1088,9 +1084,74 @@ mod win_native {
         }
 
         fn terminate_process(&self, pid: u32) -> Result<(), AppError> {
+            let svc_w = to_wide_null(APP_SERVICE_NAME);
+            let stopped_via_scm = unsafe {
+                let mut stopped = false;
+                if let Ok(scm) = OpenSCManagerW(None, None, SC_MANAGER_CONNECT) {
+                    if let Ok(h) = OpenServiceW(
+                        scm,
+                        PCWSTR(svc_w.as_ptr()),
+                        SERVICE_QUERY_STATUS | SERVICE_STOP,
+                    ) {
+                        let mut ssp = SERVICE_STATUS_PROCESS::default();
+                        let mut needed = 0u32;
+                        let matched = QueryServiceStatusEx(
+                            h,
+                            SC_STATUS_PROCESS_INFO,
+                            Some(std::slice::from_raw_parts_mut(
+                                &mut ssp as *mut _ as *mut u8,
+                                std::mem::size_of::<SERVICE_STATUS_PROCESS>(),
+                            )),
+                            &mut needed,
+                        )
+                        .is_ok()
+                            && ssp.dwProcessId == pid
+                            && ssp.dwProcessId != 0;
+                        if matched {
+                            let mut status = SERVICE_STATUS::default();
+                            let _ = ControlService(h, SERVICE_CONTROL_STOP, &mut status);
+                            for _ in 0..40 {
+                                let mut cur = SERVICE_STATUS_PROCESS::default();
+                                let mut n = 0u32;
+                                if QueryServiceStatusEx(
+                                    h,
+                                    SC_STATUS_PROCESS_INFO,
+                                    Some(std::slice::from_raw_parts_mut(
+                                        &mut cur as *mut _ as *mut u8,
+                                        std::mem::size_of::<SERVICE_STATUS_PROCESS>(),
+                                    )),
+                                    &mut n,
+                                )
+                                .is_ok()
+                                    && (cur.dwCurrentState == SERVICE_STOPPED
+                                        || cur.dwProcessId == 0)
+                                {
+                                    stopped = true;
+                                    break;
+                                }
+                                std::thread::sleep(std::time::Duration::from_millis(250));
+                            }
+                        }
+                        let _ = CloseServiceHandle(h);
+                    }
+                    let _ = CloseServiceHandle(scm);
+                }
+                stopped
+            };
+            if stopped_via_scm {
+                return Ok(());
+            }
+
             unsafe {
-                let ph = OpenProcess(PROCESS_TERMINATE, false, pid)
-                    .map_err(|e| AppError::Other(format!("OpenProcess({pid}) failed: {e}")))?;
+                let ph = match OpenProcess(PROCESS_TERMINATE, false, pid) {
+                    Ok(h) => h,
+                    Err(e) => {
+                        if GetLastError() == ERROR_INVALID_PARAMETER {
+                            return Ok(());
+                        }
+                        return Err(AppError::Other(format!("OpenProcess({pid}) failed: {e}")));
+                    }
+                };
                 let _guard = HandleGuard(ph);
                 TerminateProcess(ph, 1)
                     .map_err(|e| AppError::Other(format!("TerminateProcess({pid}) failed: {e}")))?;

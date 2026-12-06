@@ -116,3 +116,41 @@ fn reconcile_worker_outcome_rejects_broken_pipe_and_preserves_structured_error()
 
     let _stub = NonWindowsStub;
 }
+
+#[cfg(windows)]
+#[test]
+fn current_user_package_query_and_uninstall_inventory_succeed_without_elevation() {
+    use claude_core::platform::build_uninstall_inventory;
+
+    let adapter = claude_win::create_platform_adapter();
+    let pkgs = adapter
+        .find_installed_packages()
+        .expect("FindPackagesByUserSecurityId(\"\") should succeed without admin rights");
+    for pkg in &pkgs {
+        assert!(!pkg.full_name.is_empty());
+    }
+
+    let inv = build_uninstall_inventory(adapter.as_ref())
+        .expect("build_uninstall_inventory should succeed for standard users");
+    assert!(!inv.service_status.state.is_empty());
+}
+
+#[cfg(windows)]
+#[test]
+fn host_status_servicing_ignores_pending_file_rename_operations() {
+    use claude_core::portable::PortablePaths;
+
+    let tmp = std::env::temp_dir().join("claude-offline-win-test");
+    let paths = PortablePaths::resolve_from(&tmp, &std::env::temp_dir());
+    let adapter = claude_win::create_platform_adapter();
+    let host = adapter.host_status(&paths).expect("host_status should succeed");
+    assert!(
+        !host
+            .servicing_status
+            .reasons
+            .iter()
+            .any(|r| r.contains("PendingFileRenameOperations")),
+        "PendingFileRenameOperations must not trigger blocking servicing_status: {:?}",
+        host.servicing_status.reasons
+    );
+}
