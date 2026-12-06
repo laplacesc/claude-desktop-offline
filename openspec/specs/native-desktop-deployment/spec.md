@@ -7,7 +7,7 @@
 ## Requirements
 
 ### Requirement: Host prerequisite, servicing reboot, and target volume validation
-The deployment engine SHALL verify Windows 10 Build 19041 or higher, 64-bit (`x64` or `arm64`) CPU architecture, absence of blocking pending Windows Servicing reboot state when required for service registration, and at least 3 GiB of free space (without rounding up fractional values below 3 GiB) on the target drive, and SHALL validate that any custom install drive is an existing online local fixed NTFS volume.
+The deployment engine SHALL verify Windows 10 Build 19041 or higher, 64-bit (`x64` or `arm64`) CPU architecture, absence of blocking pending Windows Servicing reboot locks (`Component Based Servicing\RebootPending` or `WindowsUpdate\Auto Update\RebootRequired`) and `CoworkVMService` pending-deletion/ghost states, and at least 3 GiB of free space (without rounding up fractional values below 3 GiB) on the target drive, and SHALL validate that any custom install drive is an existing online local fixed NTFS volume. Routine application file-rename entries under `SessionManager\PendingFileRenameOperations` SHALL NOT be treated as a blocking Windows Servicing reboot state.
 
 #### Scenario: Sub-threshold disk space precision
 - **WHEN** the target drive has 2.96 GiB of free space
@@ -18,8 +18,12 @@ The deployment engine SHALL verify Windows 10 Build 19041 or higher, 64-bit (`x6
 - **THEN** validation fails with a drive-format error before any deployment starts
 
 #### Scenario: Pending servicing or ghost service blocks installation
-- **WHEN** pre-flight inspection detects `CoworkVMService` marked for deletion (`1072`) or a blocking servicing reboot state
+- **WHEN** pre-flight inspection detects `CoworkVMService` marked for deletion (`1072`), an orphan `CoworkVMService` registry entry, or a blocking Windows Servicing reboot lock (`Component Based Servicing\RebootPending` or `WindowsUpdate\Auto Update\RebootRequired`)
 - **THEN** deployment surfaces a clear reboot-required diagnostic before or instead of failing with an opaque error
+
+#### Scenario: Routine PendingFileRenameOperations entries do not block installation
+- **WHEN** `Component Based Servicing\RebootPending` and `WindowsUpdate\Auto Update\RebootRequired` are absent while `HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\PendingFileRenameOperations` contains routine application updater entries (e.g., EdgeUpdate or Office ClickToRun)
+- **THEN** `detect_servicing_status()` reports `pending_reboot: false` and installation proceeds without returning `E_REBOOT_REQUIRED`
 
 ### Requirement: On-demand UAC elevation with originating account enforcement
 Privileged deployment and cleanup actions triggered from a non-elevated GUI SHALL launch an elevated worker process that verifies the elevated token SID equals the originating user SID before mutating system state, and SHALL report failure if the worker terminates without returning a verified result record.
@@ -55,11 +59,15 @@ When elevated, the installer SHALL ensure trusted sideloading policy is enabled,
 - **THEN** the engine logs a warning about provisioning failure and reports current-user installation as succeeded
 
 ### Requirement: Strict uninstall sequencing and service absence verification
-During uninstall, the engine SHALL terminate only processes inside verified official `Claude` install roots, remove machine-wide provisioning and MSIX packages, confirm zero remaining packages before cleaning `CoworkVMService` and execution aliases, and MUST verify service absence via SCM query (`ERROR_SERVICE_DOES_NOT_EXIST` / 1060) and ghost registry checks.
+During uninstall, the engine SHALL terminate only processes inside verified official `Claude` install roots—gracefully stopping `CoworkVMService` via SCM (`SERVICE_CONTROL_STOP`) without deleting the service when a matched process PID belongs to `CoworkVMService`—remove machine-wide provisioning and MSIX packages, confirm zero remaining packages before deleting `CoworkVMService` and execution aliases, and MUST verify service absence via SCM query (`ERROR_SERVICE_DOES_NOT_EXIST` / 1060) and ghost registry checks.
 
 #### Scenario: External process outside official install root is preserved
 - **WHEN** a running process such as `claude-code-helper` has an executable path outside verified official `Claude` install roots or an unreadable path
 - **THEN** the uninstaller leaves that process running
+
+#### Scenario: Running LocalSystem CoworkVMService process is stopped via SCM before package removal
+- **WHEN** `CoworkVMService` (`cowork-svc.exe`, `LocalSystem`) is running inside the verified official `Claude` install root during uninstall
+- **THEN** the uninstaller stops `CoworkVMService` via SCM `SERVICE_CONTROL_STOP` and waits for `SERVICE_STOPPED` rather than failing on `OpenProcess(PROCESS_TERMINATE)` with `0x80070005`, while deferring service deletion and `1060` verification until after zero remaining MSIX packages are confirmed
 
 #### Scenario: Package removal fails during uninstall
 - **WHEN** at least one official `Claude` MSIX package remains installed after package removal attempts
@@ -90,3 +98,18 @@ The uninstaller SHALL preserve Claude user data directories, `%USERPROFILE%\\.cl
 #### Scenario: Legacy clean-firewall flag passed
 - **WHEN** the user invokes uninstall with `--clean-firewall`
 - **THEN** no firewall rules are deleted and the output states that existing rules were preserved because the tool manages no firewall inventory
+
+### Requirement: Non-elevated current-user package enumeration
+The Windows platform adapter SHALL enumerate installed `Claude` MSIX packages using the current-user WinRT API (`PackageManager::FindPackagesByUserSecurityId("")`) rather than the administrator-only all-users `PackageManager::FindPackages()`, ensuring both host status inspection and pre-uninstall inventory succeed accurately under standard (non-elevated) user tokens as well as elevated tokens without failing with `E_ACCESSDENIED` (`0x80070005`).
+
+#### Scenario: Standard user inspects host status with Claude installed
+- **WHEN** a non-elevated standard user runs `Claude-Offline.exe status --json` or opens the GUI on a host where `Claude` MSIX is installed for the current user
+- **THEN** `find_installed_packages()` succeeds via `FindPackagesByUserSecurityId("")` and reports the installed `Claude` package version, architecture, and install location rather than failing with `E_ACCESSDENIED` or silently returning an empty list
+
+#### Scenario: Standard user builds pre-uninstall inventory
+- **WHEN** a non-elevated standard user opens or refreshes the Uninstall view (`get_uninstall_inventory`)
+- **THEN** `build_uninstall_inventory()` completes without `E_ACCESSDENIED`, returning real values for installed MSIX packages, provisioning presence, `CoworkVMService` state, legacy Squirrel status, running owned PIDs, and detected `ANTHROPIC_*` environment variables
+
+#### Scenario: Official publisher filtering remains intact under current-user enumeration
+- **WHEN** current-user package enumeration returns packages matching `Name = Claude` or `Family = Claude_pzs8sxrjxfjjc`
+- **THEN** the engine preserves exact `is_official_installed_package` publisher filtering so non-Anthropic packages are never treated as official Claude Desktop installations
