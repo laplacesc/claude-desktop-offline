@@ -5,6 +5,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { openPath } from "@tauri-apps/plugin-opener";
 import { DownloadView } from "./components/DownloadView";
 import {
+  AlertIcon,
   ClaudeSparkIcon,
   DownloadIcon,
   FolderIcon,
@@ -13,6 +14,7 @@ import {
   MonitorIcon,
   MoonIcon,
   PackageIcon,
+  RefreshIcon,
   SunIcon,
   TrashIcon,
 } from "./components/Icons";
@@ -79,6 +81,8 @@ export function App() {
   const [uninstallResult, setUninstallResult] = useState<UninstallResult | null>(null);
   const [uninstallError, setUninstallError] = useState<StructuredError | null>(null);
 
+  const [bootstrapError, setBootstrapError] = useState<StructuredError | null>(null);
+
   const [logs, setLogs] = useState<LogFileEntry[]>([]);
   const [selectedLogName, setSelectedLogName] = useState<string | null>(null);
   const [selectedLogContent, setSelectedLogContent] = useState<string>("");
@@ -101,6 +105,15 @@ export function App() {
     setSelectedDrive(defaultDrive);
   }, []);
 
+  const startApp = useCallback(async () => {
+    setBootstrapError(null);
+    try {
+      await loadBootstrap();
+    } catch (err) {
+      setBootstrapError(parseStructuredError(err));
+    }
+  }, [loadBootstrap]);
+
   const refreshInventory = useCallback(async (l: Language) => {
     setInventoryLoading(true);
     setInventoryError(null);
@@ -117,21 +130,26 @@ export function App() {
   const refreshLogs = useCallback(async () => {
     const entries = await invoke<LogFileEntry[]>("list_logs");
     setLogs(entries);
-    if (entries.length > 0 && !selectedLogName) {
-      const first = entries[0].file_name;
-      setSelectedLogName(first);
-      try {
-        const content = await invoke<string>("read_log", { name: first, lang });
-        setSelectedLogContent(content);
-      } catch {
-        // leave empty if unreadable
-      }
+    if (entries.length === 0) {
+      setSelectedLogName(null);
+      setSelectedLogContent("");
+      return;
+    }
+    const target =
+      selectedLogName && entries.some((e) => e.file_name === selectedLogName)
+        ? selectedLogName
+        : entries[0].file_name;
+    setSelectedLogName(target);
+    try {
+      setSelectedLogContent(await invoke<string>("read_log", { name: target, lang }));
+    } catch {
+      setSelectedLogContent("");
     }
   }, [lang, selectedLogName]);
 
   useEffect(() => {
-    loadBootstrap();
-  }, [loadBootstrap]);
+    startApp();
+  }, [startApp]);
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -240,11 +258,8 @@ export function App() {
       const res = await invoke<InstallResult>("start_install", { request: req });
       setInstallResult(res);
       await loadBootstrap();
-      return res;
     } catch (err) {
-      const parsed = parseStructuredError(err);
-      setInstallError(parsed);
-      throw err;
+      setInstallError(parseStructuredError(err));
     } finally {
       activeDeployOpRef.current = null;
       setInstallBusy(false);
@@ -269,6 +284,13 @@ export function App() {
 
   const handleCancelDownload = async () => {
     await invoke("cancel_download");
+  };
+
+  const handleGoToInstall = async () => {
+    if (downloadResult) {
+      await handleInspectPackage(downloadResult.msix_path);
+    }
+    setTab("install");
   };
 
   const handleUninstall = async (req: UninstallRequest) => {
@@ -297,6 +319,35 @@ export function App() {
   };
 
   if (!bootstrap) {
+    if (bootstrapError) {
+      return (
+        <div className="h-screen flex items-center justify-center bg-[var(--surface-canvas)] px-6">
+          <div
+            role="alert"
+            className="w-full max-w-lg rounded-2xl border border-[var(--status-danger-border)] bg-[var(--surface-panel)] p-5 space-y-3"
+          >
+            <div className="flex items-center gap-2 text-sm font-semibold text-[var(--status-danger)]">
+              <AlertIcon className="w-4 h-4 shrink-0" />
+              <span>{s.bootFailedTitle}</span>
+            </div>
+            <div className="font-mono-tabular text-xs text-[var(--ink-secondary)] break-all select-text">
+              [{bootstrapError.code}] {bootstrapError.message}
+            </div>
+            {bootstrapError.hint && (
+              <div className="text-xs text-[var(--ink-muted)]">{bootstrapError.hint}</div>
+            )}
+            <button
+              type="button"
+              onClick={startApp}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-panel)] hover:bg-[var(--surface-well)] text-xs font-medium text-[var(--ink-primary)] transition"
+            >
+              <RefreshIcon className="w-3.5 h-3.5 text-[var(--ink-secondary)]" />
+              <span>{s.bootRetry}</span>
+            </button>
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="h-screen flex items-center justify-center bg-[var(--surface-canvas)] text-sm text-[var(--ink-muted)] gap-2.5">
         <ClaudeSparkIcon className="w-6 h-6 text-[var(--accent)]" />
@@ -333,7 +384,7 @@ export function App() {
             <h1 className="text-[14px] font-semibold tracking-tight text-[var(--ink-primary)] whitespace-nowrap">
               {s.appTitle}
             </h1>
-            <span className="hidden min-[1040px]:inline text-[11px] text-[var(--ink-muted)] whitespace-nowrap">
+            <span className="hidden min-[1200px]:inline text-[11px] text-[var(--ink-muted)] whitespace-nowrap">
               {s.appSubtitle}
             </span>
           </div>
@@ -554,7 +605,7 @@ export function App() {
               error={downloadError}
               onStartDownload={handleDownload}
               onCancelDownload={handleCancelDownload}
-              onGoToInstall={() => setTab("install")}
+              onGoToInstall={handleGoToInstall}
             />
           )}
           {tab === "uninstall" && (

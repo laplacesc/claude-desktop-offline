@@ -21,13 +21,20 @@ interface ParsedLogLine {
   lineNo: number;
   raw: string;
   level: ParsedLevel;
+  /** `[timestamp] `, `LEVEL`, ` message` when the line matches the RunLogger format. */
+  parts: [string, string, string] | null;
 }
 
-function inferLogLevel(line: string): ParsedLevel {
-  if (/\b(ERROR|ERR|FATAL)\b/i.test(line)) return "ERROR";
-  if (/\b(WARN|WARNING)\b/i.test(line)) return "WARN";
-  if (/\bINFO\b/i.test(line)) return "INFO";
-  return "OTHER";
+// RunLogger writes `[{ts}] [{LEVEL}] {msg}` (crates/claude-core/src/portable.rs).
+const LOG_LINE_RE = /^(\[[^\]]+\]\s+)\[(INFO|WARN|WARNING|ERROR|ERR|FATAL)\](\s+.*)$/;
+
+function parseLogLine(raw: string, lineNo: number): ParsedLogLine {
+  const match = LOG_LINE_RE.exec(raw);
+  if (!match) return { lineNo, raw, level: "OTHER", parts: null };
+  const [, prefix, word, rest] = match;
+  const level: ParsedLevel =
+    word === "INFO" ? "INFO" : word.startsWith("WARN") ? "WARN" : "ERROR";
+  return { lineNo, raw, level, parts: [prefix, word, rest] };
 }
 
 function inferLogTag(fileName: string, lang: Language): { label: string; className: string } {
@@ -72,6 +79,7 @@ export function LogsView({
   const [fileQuery, setFileQuery] = useState("");
   const [levelFilter, setLevelFilter] = useState<LogLevelFilter>("ALL");
   const [wordWrap, setWordWrap] = useState(true);
+  const [contentQuery, setContentQuery] = useState("");
 
   const filteredLogs = useMemo(() => {
     const q = fileQuery.trim().toLowerCase();
@@ -81,17 +89,18 @@ export function LogsView({
 
   const parsedLines = useMemo<ParsedLogLine[]>(() => {
     if (!selectedLogContent) return [];
-    return selectedLogContent.split(/\r?\n/).map((raw, i) => ({
-      lineNo: i + 1,
-      raw,
-      level: inferLogLevel(raw),
-    }));
+    return selectedLogContent.split(/\r?\n/).map((raw, i) => parseLogLine(raw, i + 1));
   }, [selectedLogContent]);
 
   const visibleLines = useMemo(() => {
-    if (levelFilter === "ALL") return parsedLines;
-    return parsedLines.filter((line) => line.level === levelFilter);
-  }, [parsedLines, levelFilter]);
+    const q = contentQuery.trim().toLowerCase();
+    if (levelFilter === "ALL" && !q) return parsedLines;
+    return parsedLines.filter(
+      (line) =>
+        (levelFilter === "ALL" || line.level === levelFilter) &&
+        (!q || line.raw.toLowerCase().includes(q)),
+    );
+  }, [parsedLines, levelFilter, contentQuery]);
 
   const handleCopyDiagnostic = async () => {
     const installed = host.installed_packages
@@ -132,22 +141,20 @@ export function LogsView({
   };
 
   const renderLogLine = (line: ParsedLogLine) => {
-    const match = line.raw.match(/^(\[[^\]]+\]\s+)(INFO|WARN|WARNING|ERROR|ERR|FATAL)(\s+.*)$/i);
-    if (!match) {
+    if (!line.parts) {
       return <span className="text-[var(--ink-primary)]">{line.raw || " "}</span>;
     }
-    const [, timestamp, levelWord, rest] = match;
-    const upper = levelWord.toUpperCase();
+    const [prefix, levelWord, rest] = line.parts;
     const levelClass =
-      upper.startsWith("ERR") || upper === "FATAL"
+      line.level === "ERROR"
         ? "text-[var(--status-danger)] font-semibold"
-        : upper.startsWith("WARN")
+        : line.level === "WARN"
           ? "text-[var(--status-warn)] font-semibold"
           : "text-[var(--status-success)] font-semibold";
     return (
       <>
-        <span className="text-[var(--ink-muted)]">{timestamp}</span>
-        <span className={levelClass}>{levelWord}</span>
+        <span className="text-[var(--ink-muted)]">{prefix}</span>
+        <span className={levelClass}>[{levelWord}]</span>
         <span className="text-[var(--ink-primary)]">{rest}</span>
       </>
     );
@@ -289,6 +296,19 @@ export function LogsView({
             </div>
 
             <div className="shrink-0 flex items-center gap-2">
+              <div className="relative flex items-center w-[168px] shrink-0">
+                <SearchIcon className="w-3 h-3 text-[var(--ink-muted)] absolute left-2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={contentQuery}
+                  onChange={(e) => setContentQuery(e.target.value)}
+                  placeholder={s.logsSearchPlaceholder}
+                  aria-label={s.logsSearchPlaceholder}
+                  disabled={!selectedLogName}
+                  className="w-full pl-6 pr-2 py-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-panel)] text-[11px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[var(--accent)] disabled:opacity-45"
+                />
+              </div>
+
               {/* Non-wrapping Level Filter Pills */}
               <div
                 role="group"

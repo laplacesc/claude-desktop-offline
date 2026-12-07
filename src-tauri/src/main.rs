@@ -3,7 +3,6 @@
 mod cli;
 mod commands;
 
-use clap::Parser;
 use claude_core::portable::{PortableConfig, PortablePaths};
 use commands::AppState;
 use std::sync::Mutex;
@@ -11,10 +10,10 @@ use std::sync::Mutex;
 fn main() {
     let paths = PortablePaths::resolve_current();
     let config = PortableConfig::load(&paths.config_path);
-    let raw_args: Vec<String> = std::env::args().collect();
+    let raw_args: Vec<std::ffi::OsString> = std::env::args_os().collect();
 
     if raw_args.len() > 1 {
-        let parsed = match cli::CliArgs::try_parse() {
+        let parsed = match cli::parse_cli_from(&raw_args) {
             Ok(a) => a,
             Err(e) => {
                 claude_win::attach_parent_console_if_needed();
@@ -37,11 +36,14 @@ fn main() {
     }
 
     // GUI mode
-    if !claude_win::ensure_webview2_or_notify() {
+    if !claude_win::ensure_webview2_or_notify(config.language) {
         std::process::exit(1);
     }
 
-    std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", &paths.webview_udf_dir);
+    // Respect a user data folder configured by the environment; otherwise keep it portable.
+    if std::env::var_os("WEBVIEW2_USER_DATA_FOLDER").is_none_or(|v| v.is_empty()) {
+        std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", &paths.webview_udf_dir);
+    }
 
     let app_state = AppState {
         paths,

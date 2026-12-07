@@ -2,13 +2,13 @@ pub mod elevation;
 pub mod native;
 pub mod protocol;
 
-use claude_core::constants::APP_SERVICE_NAME;
 use claude_core::downloader::AuthenticodeVerifier;
 use claude_core::error::AppError;
+use claude_core::i18n::Language;
 use claude_core::msix::SignatureInfo;
 use claude_core::platform::{
     DriveInfo, HostStatus, InstalledPackage, PlatformAdapter, ProcessRecord, ServiceStatus,
-    ServicingStatus, SquirrelStatus,
+    ServicingStatus, SquirrelStatus, SquirrelUninstallOutcome,
 };
 use claude_core::portable::PortablePaths;
 use std::path::{Path, PathBuf};
@@ -23,30 +23,44 @@ pub fn create_platform_adapter() -> Box<dyn PlatformAdapter> {
     Box::new(NonWindowsStub)
 }
 
-/// Ensures Microsoft Edge WebView2 Runtime is available before launching the GUI.
+/// WebView2 registers its version as `pv`; Microsoft documents an empty value or `0.0.0.0`
+/// as "not installed" (left behind by an uninstall or a failed install).
+pub fn webview2_version_is_usable(pv: &str) -> bool {
+    let pv = pv.trim();
+    !pv.is_empty() && pv != "0.0.0.0"
+}
+
+/// Ensures Microsoft Edge WebView2 Runtime is available before launching the GUI,
+/// showing a missing-runtime dialog in `lang` otherwise.
 #[cfg(windows)]
-pub fn ensure_webview2_or_notify() -> bool {
+pub fn ensure_webview2_or_notify(lang: Language) -> bool {
+    use claude_core::i18n::{MsgKey, msg};
     use windows::Win32::System::Registry::{
-        HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, REG_VALUE_TYPE, RegCloseKey,
-        RegOpenKeyExW, RegQueryValueExW,
+        HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW,
     };
     use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
-    use windows::core::{PCWSTR, w};
+    use windows::core::{HSTRING, PCWSTR, w};
 
-    fn has_webview2_key(root: HKEY, subkey: PCWSTR) -> bool {
-        unsafe {
-            let mut hkey = HKEY::default();
-            if RegOpenKeyExW(root, subkey, 0, KEY_READ, &mut hkey).is_err() {
-                return false;
-            }
-            let mut ty = REG_VALUE_TYPE::default();
-            let mut bytes = 0u32;
-            let ok = RegQueryValueExW(hkey, w!("pv"), None, Some(&mut ty), None, Some(&mut bytes))
-                .is_ok()
-                && bytes > 2;
-            let _ = RegCloseKey(hkey);
-            ok
+    fn registered_version(root: HKEY, subkey: PCWSTR) -> Option<String> {
+        let mut buf = [0u16; 64];
+        let mut bytes = std::mem::size_of_val(&buf) as u32;
+        let status = unsafe {
+            RegGetValueW(
+                root,
+                subkey,
+                w!("pv"),
+                RRF_RT_REG_SZ,
+                None,
+                Some(buf.as_mut_ptr().cast()),
+                Some(&mut bytes),
+            )
+        };
+        if status.is_err() {
+            return None;
         }
+        let len = (bytes as usize / 2).min(buf.len());
+        let end = buf[..len].iter().position(|&c| c == 0).unwrap_or(len);
+        Some(String::from_utf16_lossy(&buf[..end]))
     }
 
     let wow64 = w!(
@@ -56,20 +70,19 @@ pub fn ensure_webview2_or_notify() -> bool {
         "SOFTWARE\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
     );
 
-    let found = has_webview2_key(HKEY_LOCAL_MACHINE, wow64)
-        || has_webview2_key(HKEY_LOCAL_MACHINE, native)
-        || has_webview2_key(HKEY_CURRENT_USER, native);
+    let found = [
+        (HKEY_LOCAL_MACHINE, wow64),
+        (HKEY_LOCAL_MACHINE, native),
+        (HKEY_CURRENT_USER, native),
+    ]
+    .into_iter()
+    .any(|(root, key)| registered_version(root, key).is_some_and(|pv| webview2_version_is_usable(&pv)));
 
     if !found {
+        let body = HSTRING::from(msg(lang, MsgKey::WebView2MissingBody));
+        let title = HSTRING::from(msg(lang, MsgKey::WebView2MissingTitle));
         unsafe {
-            MessageBoxW(
-                None,
-                w!(
-                    "Microsoft Edge WebView2 Runtime is not installed on this Windows machine.\n\nPlease install the Evergreen WebView2 Runtime or run Claude-Offline.exe from a command prompt with CLI subcommands (status / download / install / uninstall)."
-                ),
-                w!("Claude Offline — WebView2 Runtime Missing"),
-                MB_OK | MB_ICONERROR,
-            );
+            MessageBoxW(None, &body, &title, MB_OK | MB_ICONERROR);
         }
         return false;
     }
@@ -77,7 +90,7 @@ pub fn ensure_webview2_or_notify() -> bool {
 }
 
 #[cfg(not(windows))]
-pub fn ensure_webview2_or_notify() -> bool {
+pub fn ensure_webview2_or_notify(_lang: Language) -> bool {
     true
 }
 
@@ -176,7 +189,6 @@ impl PlatformAdapter for NonWindowsStub {
     }
 
     fn query_service(&self, _service_name: &str) -> Result<ServiceStatus, AppError> {
-        let _ = APP_SERVICE_NAME;
         Ok(ServiceStatus::default())
     }
 
@@ -200,8 +212,8 @@ impl PlatformAdapter for NonWindowsStub {
         SquirrelStatus::default()
     }
 
-    fn uninstall_squirrel(&self) -> Result<bool, AppError> {
-        Ok(false)
+    fn uninstall_squirrel(&self) -> Result<SquirrelUninstallOutcome, AppError> {
+        Ok(SquirrelUninstallOutcome::default())
     }
 
     fn detect_anthropic_env_vars(&self) -> Vec<String> {

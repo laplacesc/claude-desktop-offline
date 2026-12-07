@@ -1,17 +1,36 @@
 use crate::protocol::WorkerCommand;
+use claude_core::constants::APP_PIPE_PREFIX;
 use claude_core::error::AppError;
 use claude_core::platform::DeploymentStepEvent;
 use claude_core::portable::PortablePaths;
+use uuid::Uuid;
+
+/// Unique per-run named pipe for the elevated worker.
+pub fn make_pipe_name() -> String {
+    format!("{APP_PIPE_PREFIX}{}", Uuid::new_v4())
+}
+
+/// SDDL granting pipe access to SYSTEM, Built-in Administrators and `user_sid` only.
+/// An empty or malformed SID would yield an invalid (or broader) ACE, so it is rejected.
+pub fn pipe_access_sddl(user_sid: &str) -> Result<String, AppError> {
+    let well_formed = user_sid.len() > 2
+        && user_sid.as_bytes()[..2].eq_ignore_ascii_case(b"S-")
+        && user_sid.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+    if !well_formed {
+        return Err(AppError::Other(format!(
+            "Cannot restrict the elevated worker pipe: invalid current user SID '{user_sid}'"
+        )));
+    }
+    Ok(format!("D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;{user_sid})"))
+}
 
 #[cfg(windows)]
 mod win_impl {
     use crate::protocol::{WorkerMessage, reconcile_worker_outcome};
     use super::*;
-    use std::ffi::c_void;
     use std::fs::OpenOptions;
     use std::io::{BufRead, BufReader, Write};
     use std::os::windows::io::FromRawHandle;
-    use uuid::Uuid;
     use windows::Win32::Foundation::{
         CloseHandle, ERROR_PIPE_CONNECTED, GetLastError, HANDLE, HLOCAL, LocalFree,
     };
@@ -34,15 +53,14 @@ mod win_impl {
 
     pub fn run_elevated_worker(
         command: &WorkerCommand,
-        user_sid: &str,
         on_event: &mut dyn FnMut(DeploymentStepEvent),
     ) -> Result<serde_json::Value, AppError> {
         let exe_path = std::env::current_exe()?;
-        let pipe_name = format!(r"\\.\pipe\claude-offline-{}", Uuid::new_v4());
-        let pipe_w = to_wide_null(&pipe_name);
-
+        let (_, user_sid) = crate::native::query_current_process_identity()?;
         // Restrict pipe access to SYSTEM, Built-in Administrators, and the originating user SID
-        let sddl = format!("D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;{user_sid})");
+        let sddl = pipe_access_sddl(&user_sid)?;
+        let pipe_name = make_pipe_name();
+        let pipe_w = to_wide_null(&pipe_name);
         let sddl_w = to_wide_null(&sddl);
         let mut p_sd = PSECURITY_DESCRIPTOR::default();
         unsafe {
@@ -75,7 +93,7 @@ mod win_impl {
         };
 
         unsafe {
-            let _ = LocalFree(HLOCAL(p_sd.0 as *mut c_void));
+            let _ = LocalFree(HLOCAL(p_sd.0));
         }
 
         if pipe_handle.is_invalid() {
@@ -201,7 +219,7 @@ mod win_impl {
         let Ok((is_elevated, actual_sid)) = crate::native::query_current_process_identity() else {
             return 1;
         };
-        if !is_elevated || !actual_sid.eq_ignore_ascii_case(expected_sid) {
+        if !is_elevated || expected_sid.is_empty() || !actual_sid.eq_ignore_ascii_case(expected_sid) {
             return 5; // ERROR_ACCESS_DENIED / SID mismatch
         }
 
@@ -303,7 +321,6 @@ pub use win_impl::{run_elevated_worker, serve_elevated_worker};
 #[cfg(not(windows))]
 pub fn run_elevated_worker(
     _command: &WorkerCommand,
-    _user_sid: &str,
     _on_event: &mut dyn FnMut(DeploymentStepEvent),
 ) -> Result<serde_json::Value, AppError> {
     Err(AppError::UnsupportedOs { build: 0 })

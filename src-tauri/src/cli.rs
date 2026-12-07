@@ -27,6 +27,15 @@ pub struct CliArgs {
     pub command: Option<CliCommand>,
 }
 
+/// Parses arguments as OS strings so a non-UTF-8 argument becomes a clap error instead of a panic.
+pub fn parse_cli_from<I, T>(args: I) -> Result<CliArgs, clap::Error>
+where
+    I: IntoIterator<Item = T>,
+    T: Into<std::ffi::OsString> + Clone,
+{
+    CliArgs::try_parse_from(args)
+}
+
 #[derive(Debug, Subcommand)]
 pub enum CliCommand {
     /// Inspect host environment, installed Claude packages, CoworkVMService, and Squirrel state
@@ -278,11 +287,7 @@ async fn run_download(
 fn run_install(paths: &PortablePaths, req: InstallRequest, json: bool) -> i32 {
     let lang = req.lang;
     let adapter = claude_win::create_platform_adapter();
-    let host = adapter.host_status(paths);
-    let (is_elevated, user_sid) = match &host {
-        Ok(h) => (h.is_elevated, h.user_sid.clone()),
-        Err(_) => (false, String::new()),
-    };
+    let is_elevated = adapter.host_status(paths).is_ok_and(|h| h.is_elevated);
 
     let mut on_event = |ev: claude_core::platform::DeploymentStepEvent| {
         if !json {
@@ -293,7 +298,6 @@ fn run_install(paths: &PortablePaths, req: InstallRequest, json: bool) -> i32 {
     let result: Result<InstallResult, AppError> = if cfg!(windows) && !is_elevated {
         claude_win::elevation::run_elevated_worker(
             &claude_win::protocol::WorkerCommand::Install { request: req },
-            &user_sid,
             &mut on_event,
         )
         .and_then(|val| serde_json::from_value(val).map_err(|e| AppError::Other(e.to_string())))
@@ -328,11 +332,7 @@ fn run_install(paths: &PortablePaths, req: InstallRequest, json: bool) -> i32 {
 fn run_uninstall(paths: &PortablePaths, req: UninstallRequest, json: bool) -> i32 {
     let lang = req.lang;
     let adapter = claude_win::create_platform_adapter();
-    let host = adapter.host_status(paths);
-    let (is_elevated, user_sid) = match &host {
-        Ok(h) => (h.is_elevated, h.user_sid.clone()),
-        Err(_) => (false, String::new()),
-    };
+    let is_elevated = adapter.host_status(paths).is_ok_and(|h| h.is_elevated);
 
     let mut on_event = |ev: claude_core::platform::DeploymentStepEvent| {
         if !json {
@@ -343,7 +343,6 @@ fn run_uninstall(paths: &PortablePaths, req: UninstallRequest, json: bool) -> i3
     let result: Result<UninstallResult, AppError> = if cfg!(windows) && !is_elevated {
         claude_win::elevation::run_elevated_worker(
             &claude_win::protocol::WorkerCommand::Uninstall { request: req },
-            &user_sid,
             &mut on_event,
         )
         .and_then(|val| serde_json::from_value(val).map_err(|e| AppError::Other(e.to_string())))
@@ -371,5 +370,85 @@ fn run_uninstall(paths: &PortablePaths, req: UninstallRequest, json: bool) -> i3
             0
         }
         Err(e) => print_err(&e, json, lang),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn install_accepts_unicode_package_path_and_flags() {
+        let cli = parse_cli_from([
+            "Claude-Offline",
+            "install",
+            "--package",
+            "D:\\软件\\离线安装包\\Claude-x64.msix",
+            "--drive",
+            "E:",
+            "--allow-downgrade",
+            "--skip-provision",
+            "--json",
+        ])
+        .unwrap();
+        match cli.command {
+            Some(CliCommand::Install {
+                package,
+                drive,
+                force,
+                skip_provision,
+                allow_downgrade,
+                json,
+            }) => {
+                assert_eq!(package.as_deref(), Some("D:\\软件\\离线安装包\\Claude-x64.msix"));
+                assert_eq!(drive.as_deref(), Some("E:"));
+                assert!(allow_downgrade && skip_provision && json);
+                assert!(!force);
+            }
+            other => panic!("expected install subcommand, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn uninstall_cleanup_flags_are_opt_in() {
+        let cli = parse_cli_from(["Claude-Offline", "uninstall", "--clean-env-vars", "--force"]).unwrap();
+        match cli.command {
+            Some(CliCommand::Uninstall {
+                force,
+                remove_user_data,
+                remove_cli_config,
+                clean_env_vars,
+                clean_firewall,
+                json,
+            }) => {
+                assert!(force && clean_env_vars);
+                assert!(!remove_user_data && !remove_cli_config && !clean_firewall && !json);
+            }
+            other => panic!("expected uninstall subcommand, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn unknown_flag_is_a_usage_error() {
+        let err = parse_cli_from(["Claude-Offline", "install", "--no-such-flag"]).unwrap_err();
+        assert!(err.use_stderr());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn non_utf8_argument_is_a_usage_error_not_a_panic() {
+        use std::ffi::OsString;
+        use std::os::windows::ffi::OsStringExt;
+
+        // A lone UTF-16 surrogate cannot be converted to UTF-8.
+        let bad = OsString::from_wide(&[u16::from(b'D'), u16::from(b':'), 0xD800]);
+        let args = [
+            OsString::from("Claude-Offline"),
+            OsString::from("install"),
+            OsString::from("--package"),
+            bad,
+        ];
+        let err = parse_cli_from(args).unwrap_err();
+        assert!(err.use_stderr());
     }
 }

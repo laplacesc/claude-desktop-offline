@@ -2,20 +2,27 @@
 mod win_native {
     use claude_core::constants::{
         ANTHROPIC_ENV_VARS, APP_EXECUTION_ALIASES, APP_FAMILY_NAME, APP_PACKAGE_NAME,
-        APP_SERVICE_NAME,
+        APP_SERVICE_NAME, SQUIRREL_UNINSTALL_TIMEOUT_SECS,
     };
     use claude_core::downloader::AuthenticodeVerifier;
     use claude_core::error::{AppError, extract_hresult};
+    use claude_core::i18n::{MsgKey, msg};
     use claude_core::msix::SignatureInfo;
     use claude_core::platform::{
         DriveInfo, HostStatus, InstalledPackage, PlatformAdapter, ProcessRecord, ServiceStatus,
-        ServicingStatus, SquirrelStatus,
+        ServicingStatus, SquirrelStatus, SquirrelUninstallOutcome,
     };
-    use claude_core::portable::PortablePaths;
+    use claude_core::portable::{PortableConfig, PortablePaths};
     use std::ffi::c_void;
     use std::path::{Path, PathBuf};
     use std::process::Command;
-    use windows::Foundation::{AsyncStatus, IAsyncOperationWithProgress, Uri};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU8, Ordering};
+    use std::time::{Duration, Instant};
+    use windows::ApplicationModel::Package;
+    use windows::Foundation::{
+        AsyncOperationProgressHandler, AsyncStatus, IAsyncOperationWithProgress, Uri,
+    };
     use windows::Management::Deployment::{
         AddPackageOptions, DeploymentOptions, DeploymentProgress, DeploymentResult, PackageManager,
         PackageVolume,
@@ -44,7 +51,7 @@ mod win_native {
     use windows::Win32::Storage::FileSystem::{
         GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDriveStringsW, GetVolumeInformationW,
     };
-    use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
+    use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
     use windows::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
         TH32CS_SNAPPROCESS,
@@ -52,7 +59,7 @@ mod win_native {
     use windows::Win32::System::Registry::{
         HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WRITE, REG_DWORD,
         REG_VALUE_TYPE, RegCloseKey, RegCreateKeyExW, RegDeleteTreeW, RegDeleteValueW,
-        RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
+        RegEnumKeyExW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
     };
     use windows::Win32::System::Services::{
         CloseServiceHandle, ControlService, DeleteService, OpenSCManagerW, OpenServiceW,
@@ -100,18 +107,14 @@ mod win_native {
         }
     }
 
-    struct ComGuard(bool);
+    /// Joins the process MTA for WinRT calls. Never uninitializes: tearing down the
+    /// apartment while another worker thread still uses WinRT fails with
+    /// `0x80080008` (MTA shutting down), and blocking `.get()` requires MTA anyway.
+    struct ComGuard;
     impl ComGuard {
         fn init() -> Self {
-            let hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
-            Self(hr.is_ok())
-        }
-    }
-    impl Drop for ComGuard {
-        fn drop(&mut self) {
-            if self.0 {
-                unsafe { CoUninitialize() };
-            }
+            let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+            Self
         }
     }
 
@@ -164,7 +167,7 @@ mod win_native {
         {
             return None;
         }
-        let mut buf = vec![0u16; (bytes as usize + 1) / 2];
+        let mut buf = vec![0u16; (bytes as usize).div_ceil(2)];
         if RegQueryValueExW(
             hkey,
             name,
@@ -518,10 +521,29 @@ mod win_native {
             }
         }
     }
+    /// Waits for a deployment operation, forwarding the percentages Windows reports.
     fn await_deployment(
         op: &IAsyncOperationWithProgress<DeploymentResult, DeploymentProgress>,
         fallback_label: &str,
+        on_progress: &mut dyn FnMut(u8),
     ) -> Result<(), AppError> {
+        // u8::MAX marks "no progress reported yet".
+        let latest = Arc::new(AtomicU8::new(u8::MAX));
+        let sink = Arc::clone(&latest);
+        let handler = AsyncOperationProgressHandler::new(move |_, prog: &DeploymentProgress| {
+            sink.store(prog.percentage.min(100) as u8, Ordering::Relaxed);
+            Ok(())
+        });
+        let _ = op.SetProgress(&handler);
+        let mut last_sent = u8::MAX;
+        let mut forward_progress = |on_progress: &mut dyn FnMut(u8)| {
+            let pct = latest.load(Ordering::Relaxed);
+            if pct != u8::MAX && pct != last_sent {
+                last_sent = pct;
+                on_progress(pct);
+            }
+        };
+
         loop {
             match op.Status() {
                 Ok(AsyncStatus::Completed) => {
@@ -540,9 +562,12 @@ mod win_native {
                             }
                         }
                     }
+                    forward_progress(on_progress);
+                    if last_sent != 100 {
+                        on_progress(100);
+                    }
                     return Ok(());
                 }
-                Ok(AsyncStatus::Started) => std::thread::sleep(std::time::Duration::from_millis(80)),
                 Ok(AsyncStatus::Error) | Ok(AsyncStatus::Canceled) | Err(_) => {
                     let (hr, detail) = match op.GetResults() {
                         Ok(res) => {
@@ -565,31 +590,140 @@ mod win_native {
                     };
                     return Err(AppError::AppxDeployment { hresult: hr, detail });
                 }
-                _ => std::thread::sleep(std::time::Duration::from_millis(80)),
+                _ => {
+                    forward_progress(on_progress);
+                    std::thread::sleep(Duration::from_millis(80));
+                }
             }
         }
     }
 
-    fn find_volume_for_drive(pm: &PackageManager, drive_root: &str) -> Result<PackageVolume, AppError> {
-        let vols = pm
-            .FindPackageVolumes()
-            .map_err(|e| AppError::Other(format!("FindPackageVolumes failed: {e}")))?;
-        let want_prefix = drive_root.trim_end_matches(['\\', '/']).to_ascii_lowercase();
-        for v in vols {
-            if let Ok(mp) = v.MountPoint() {
-                let mp_s = mp
-                    .to_string_lossy()
-                    .trim_end_matches(['\\', '/'])
-                    .to_ascii_lowercase();
-                if mp_s == want_prefix {
+    /// Returns the package volume on `drive_root`, registering one when the drive has none yet.
+    fn find_or_add_volume(pm: &PackageManager, drive_root: &str) -> Result<PackageVolume, AppError> {
+        let want = drive_root.trim_end_matches(['\\', '/']).to_ascii_lowercase();
+        let normalize = |s: windows::core::HSTRING| {
+            s.to_string_lossy()
+                .trim_end_matches(['\\', '/'])
+                .to_ascii_lowercase()
+        };
+        if let Ok(vols) = pm.FindPackageVolumes() {
+            for v in vols {
+                let on_drive = v.MountPoint().map(normalize).is_ok_and(|mp| mp == want)
+                    || v.PackageStorePath()
+                        .map(normalize)
+                        .is_ok_and(|p| p.starts_with(&format!("{want}\\")));
+                if on_drive {
                     return Ok(v);
                 }
             }
         }
-        Err(AppError::InvalidDrive {
+        let invalid = |e: windows::core::Error| AppError::InvalidDrive {
             drive: drive_root.to_string(),
-            reason: "No WinRT PackageVolume found for target drive".to_string(),
+            reason: format!("Registering a package volume failed: {}", e.message()),
+        };
+        pm.AddPackageVolumeAsync(&HSTRING::from(drive_root))
+            .and_then(|op| op.get())
+            .map_err(invalid)
+    }
+
+    fn package_to_installed(pkg: &Package) -> Option<InstalledPackage> {
+        let id = pkg.Id().ok()?;
+        let name = id.Name().map(|s| s.to_string_lossy()).unwrap_or_default();
+        let family_name = id
+            .FamilyName()
+            .map(|s| s.to_string_lossy())
+            .unwrap_or_default();
+        let full_name = id
+            .FullName()
+            .map(|s| s.to_string_lossy())
+            .unwrap_or_default();
+        let publisher = id
+            .Publisher()
+            .map(|s| s.to_string_lossy())
+            .unwrap_or_default();
+        let architecture = id
+            .Architecture()
+            .map(|a| match a.0 {
+                9 => "x64".to_string(),
+                12 => "arm64".to_string(),
+                0 => "x86".to_string(),
+                11 => "neutral".to_string(),
+                other => format!("arch({other})"),
+            })
+            .unwrap_or_default();
+        let version = id
+            .Version()
+            .map(|v| format!("{}.{}.{}.{}", v.Major, v.Minor, v.Build, v.Revision))
+            .unwrap_or_default();
+        let install_location = pkg
+            .InstalledLocation()
+            .and_then(|f| f.Path())
+            .map(|p| p.to_string_lossy())
+            .ok();
+        let status_ok = pkg.Status().and_then(|s| s.VerifyIsOK()).unwrap_or(true);
+        Some(InstalledPackage {
+            name,
+            family_name,
+            full_name,
+            version,
+            publisher,
+            architecture,
+            install_location,
+            status_ok,
         })
+    }
+
+    /// Read-only provisioning check for non-elevated callers: `FindProvisionedPackages`
+    /// needs Administrator rights, but `AppxAllUserStore\Applications` is world-readable and
+    /// has one subkey per provisioned package full name (`Name_Version_Arch_Resource_PublisherId`).
+    fn provisioned_in_all_user_store() -> bool {
+        let (_, publisher_id) = APP_FAMILY_NAME
+            .rsplit_once('_')
+            .expect("APP_FAMILY_NAME is Name_PublisherId");
+        let name_prefix = format!("{}_", APP_PACKAGE_NAME.to_ascii_lowercase());
+        let publisher_suffix = format!("_{}", publisher_id.to_ascii_lowercase());
+        let mut found = false;
+        unsafe {
+            let mut hkey = HKEY::default();
+            if RegOpenKeyExW(
+                HKEY_LOCAL_MACHINE,
+                w!("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Appx\\AppxAllUserStore\\Applications"),
+                0,
+                KEY_READ,
+                &mut hkey,
+            )
+            .is_err()
+            {
+                return false;
+            }
+            let mut index = 0u32;
+            loop {
+                let mut name_buf = [0u16; 256];
+                let mut name_len = name_buf.len() as u32;
+                if RegEnumKeyExW(
+                    hkey,
+                    index,
+                    PWSTR(name_buf.as_mut_ptr()),
+                    &mut name_len,
+                    None,
+                    PWSTR::null(),
+                    None,
+                    None,
+                )
+                .is_err()
+                {
+                    break;
+                }
+                let key = String::from_utf16_lossy(&name_buf[..name_len as usize]).to_ascii_lowercase();
+                if key.starts_with(&name_prefix) && key.ends_with(&publisher_suffix) {
+                    found = true;
+                    break;
+                }
+                index += 1;
+            }
+            let _ = RegCloseKey(hkey);
+        }
+        found
     }
 
     fn service_registry_exists(service_name: &str) -> bool {
@@ -628,11 +762,10 @@ mod win_native {
             let service_status = self.query_service(APP_SERVICE_NAME).unwrap_or_default();
             let squirrel_status = self.detect_squirrel();
             let servicing_status = detect_servicing_status();
-            let read_only_warning = if paths.read_only_mode {
-                Some("Application directory is read-only; config and logs redirected to TEMP.".to_string())
-            } else {
-                None
-            };
+            let read_only_warning = paths.read_only_mode.then(|| {
+                let lang = PortableConfig::load(&paths.config_path).language;
+                msg(lang, MsgKey::ReadOnlyFallbackWarning).to_string()
+            });
 
             Ok(HostStatus {
                 os_build,
@@ -696,60 +829,16 @@ mod win_native {
             let pm = PackageManager::new()
                 .map_err(|e| AppError::Other(format!("PackageManager::new failed: {e}")))?;
             let pkgs = pm
-                .FindPackagesByUserSecurityId(&HSTRING::new())
+                .FindPackagesByUserSecurityIdPackageFamilyName(
+                    &HSTRING::new(),
+                    &HSTRING::from(APP_FAMILY_NAME),
+                )
                 .map_err(|e| {
-                    AppError::Other(format!("FindPackagesByUserSecurityId failed: {e}"))
+                    AppError::Other(format!(
+                        "FindPackagesByUserSecurityIdPackageFamilyName failed: {e}"
+                    ))
                 })?;
-            let mut out = Vec::new();
-            for pkg in pkgs {
-                let Ok(id) = pkg.Id() else { continue };
-                let name = id.Name().map(|s| s.to_string_lossy()).unwrap_or_default();
-                let family = id
-                    .FamilyName()
-                    .map(|s| s.to_string_lossy())
-                    .unwrap_or_default();
-                if !name.eq_ignore_ascii_case(APP_PACKAGE_NAME)
-                    && !family.eq_ignore_ascii_case(APP_FAMILY_NAME)
-                {
-                    continue;
-                }
-                let full_name = id
-                    .FullName()
-                    .map(|s| s.to_string_lossy())
-                    .unwrap_or_default();
-                let publisher = id
-                    .Publisher()
-                    .map(|s| s.to_string_lossy())
-                    .unwrap_or_default();
-                let arch_val = id.Architecture().map(|a| match a.0 {
-                    9 => "x64".to_string(),
-                    12 => "arm64".to_string(),
-                    0 => "x86".to_string(),
-                    11 => "neutral".to_string(),
-                    other => format!("arch({other})"),
-                }).unwrap_or_default();
-                let version = id
-                    .Version()
-                    .map(|v| format!("{}.{}.{}.{}", v.Major, v.Minor, v.Build, v.Revision))
-                    .unwrap_or_default();
-                let install_location = pkg
-                    .InstalledLocation()
-                    .and_then(|f| f.Path())
-                    .map(|p| p.to_string_lossy())
-                    .ok();
-                let status_ok = pkg.Status().and_then(|s| s.VerifyIsOK()).unwrap_or(true);
-                out.push(InstalledPackage {
-                    name,
-                    family_name: family,
-                    full_name,
-                    version,
-                    publisher,
-                    architecture: arch_val,
-                    install_location,
-                    status_ok,
-                });
-            }
-            Ok(out)
+            Ok(pkgs.into_iter().filter_map(|p| package_to_installed(&p)).collect())
         }
 
         fn find_provisioned_packages(&self) -> Result<Vec<String>, AppError> {
@@ -758,7 +847,15 @@ mod win_native {
                 .map_err(|e| AppError::Other(format!("PackageManager::new failed: {e}")))?;
             let pkgs = match pm.FindProvisionedPackages() {
                 Ok(p) => p,
-                Err(_) => return Ok(Vec::new()),
+                Err(_) => {
+                    let is_elevated = matches!(query_current_process_identity(), Ok((true, _)));
+                    let provisioned = !is_elevated && provisioned_in_all_user_store();
+                    return Ok(if provisioned {
+                        vec![APP_FAMILY_NAME.to_string()]
+                    } else {
+                        Vec::new()
+                    });
+                }
             };
             let mut out = Vec::new();
             for pkg in pkgs {
@@ -811,7 +908,7 @@ mod win_native {
                 }
             }
             if let Some(drive_root) = target_drive_root {
-                let vol = find_volume_for_drive(&pm, drive_root)?;
+                let vol = find_or_add_volume(&pm, drive_root)?;
                 add_opts
                     .SetTargetVolume(&vol)
                     .map_err(|e| AppError::InvalidDrive {
@@ -830,10 +927,7 @@ mod win_native {
                 }
             })?;
 
-            on_progress(25);
-            await_deployment(&op, "AddPackageByUriAsync")?;
-            on_progress(100);
-            Ok(())
+            await_deployment(&op, "AddPackageByUriAsync", on_progress)
         }
 
         fn move_package_to_drive(
@@ -845,8 +939,7 @@ mod win_native {
             let _com = ComGuard::init();
             let pm = PackageManager::new()
                 .map_err(|e| AppError::Other(format!("PackageManager::new failed: {e}")))?;
-            let vol = find_volume_for_drive(&pm, drive_root)?;
-            on_progress(30);
+            let vol = find_or_add_volume(&pm, drive_root)?;
             let op = pm
                 .MovePackageToVolumeAsync(
                     &HSTRING::from(full_name),
@@ -862,9 +955,7 @@ mod win_native {
                         detail: msg,
                     }
                 })?;
-            await_deployment(&op, "MovePackageToVolumeAsync")?;
-            on_progress(100);
-            Ok(())
+            await_deployment(&op, "MovePackageToVolumeAsync", on_progress)
         }
 
         fn add_provisioned_package(&self, _msix_path: &Path) -> Result<(), AppError> {
@@ -882,7 +973,7 @@ mod win_native {
                         detail: msg,
                     }
                 })?;
-            await_deployment(&op, "ProvisionPackageForAllUsersAsync")
+            await_deployment(&op, "ProvisionPackageForAllUsersAsync", &mut |_| {})
         }
 
         fn remove_provisioned_package(&self, pkg_name: &str) -> Result<(), AppError> {
@@ -900,7 +991,7 @@ mod win_native {
                         detail: msg,
                     }
                 })?;
-            await_deployment(&op, "DeprovisionPackageForAllUsersAsync")
+            await_deployment(&op, "DeprovisionPackageForAllUsersAsync", &mut |_| {})
         }
 
         fn remove_package(&self, full_name: &str) -> Result<(), AppError> {
@@ -918,7 +1009,7 @@ mod win_native {
                         detail: msg,
                     }
                 })?;
-            await_deployment(&op, "RemovePackageAsync")
+            await_deployment(&op, "RemovePackageAsync", &mut |_| {})
         }
 
         fn query_service(&self, service_name: &str) -> Result<ServiceStatus, AppError> {
@@ -1021,7 +1112,7 @@ mod win_native {
                             {
                                 break;
                             }
-                            std::thread::sleep(std::time::Duration::from_millis(250));
+                            std::thread::sleep(Duration::from_millis(250));
                         }
                         let _ = DeleteService(h);
                         let _ = CloseServiceHandle(h);
@@ -1030,7 +1121,16 @@ mod win_native {
                 }
             }
             remove_service_registry_key(service_name);
-            self.query_service(service_name)
+            // SCM may report 1072 (marked for delete) briefly after DeleteService; poll until
+            // it confirms absence (1060) or the deadline passes.
+            let deadline = Instant::now() + Duration::from_secs(6);
+            loop {
+                let status = self.query_service(service_name)?;
+                if status.query_code == ERROR_SERVICE_DOES_NOT_EXIST.0 || Instant::now() >= deadline {
+                    return Ok(status);
+                }
+                std::thread::sleep(Duration::from_millis(300));
+            }
         }
 
         fn list_processes(&self) -> Result<Vec<ProcessRecord>, AppError> {
@@ -1194,16 +1294,32 @@ mod win_native {
             }
         }
 
-        fn uninstall_squirrel(&self) -> Result<bool, AppError> {
+        fn uninstall_squirrel(&self) -> Result<SquirrelUninstallOutcome, AppError> {
             let status = self.detect_squirrel();
             if !status.installed {
-                return Ok(false);
+                return Ok(SquirrelUninstallOutcome::default());
             }
+            let mut timed_out = false;
             if let Some(update_exe) = &status.update_exe {
-                let _ = Command::new(update_exe)
+                if let Ok(mut child) = Command::new(update_exe)
                     .args(["--uninstall", "-s"])
                     .creation_flags(CREATE_NO_WINDOW.0)
-                    .status();
+                    .spawn()
+                {
+                    let deadline = Instant::now() + Duration::from_secs(SQUIRREL_UNINSTALL_TIMEOUT_SECS);
+                    loop {
+                        match child.try_wait() {
+                            Ok(Some(_)) | Err(_) => break,
+                            Ok(None) if Instant::now() >= deadline => {
+                                timed_out = true;
+                                let _ = child.kill();
+                                let _ = child.wait();
+                                break;
+                            }
+                            Ok(None) => std::thread::sleep(Duration::from_millis(250)),
+                        }
+                    }
+                }
             }
             if let Some(app_dir) = &status.app_dir {
                 let p = Path::new(app_dir);
@@ -1211,7 +1327,10 @@ mod win_native {
                     let _ = std::fs::remove_dir_all(p);
                 }
             }
-            Ok(true)
+            Ok(SquirrelUninstallOutcome {
+                removed: true,
+                timed_out,
+            })
         }
 
         fn detect_anthropic_env_vars(&self) -> Vec<String> {

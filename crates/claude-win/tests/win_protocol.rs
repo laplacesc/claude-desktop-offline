@@ -117,6 +117,35 @@ fn reconcile_worker_outcome_rejects_broken_pipe_and_preserves_structured_error()
     let _stub = NonWindowsStub;
 }
 
+#[test]
+fn elevation_pipe_uses_app_prefix_and_rejects_bad_sid() {
+    use claude_core::constants::APP_PIPE_PREFIX;
+    use claude_win::elevation::{make_pipe_name, pipe_access_sddl};
+
+    let a = make_pipe_name();
+    assert!(a.starts_with(APP_PIPE_PREFIX));
+    assert_ne!(a, make_pipe_name());
+
+    assert_eq!(
+        pipe_access_sddl("S-1-5-21-1004336348-1177238915-682003330-1001").unwrap(),
+        "D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;S-1-5-21-1004336348-1177238915-682003330-1001)"
+    );
+    // An empty SID previously produced the invalid ACE `(A;;GA;;;)`.
+    for bad in ["", "S-", "S-1-5)(A;;GA;;;WD", "WD"] {
+        assert!(pipe_access_sddl(bad).is_err(), "{bad:?} must be rejected");
+    }
+}
+
+#[test]
+fn webview2_empty_or_zero_version_counts_as_missing() {
+    use claude_win::webview2_version_is_usable;
+
+    assert!(webview2_version_is_usable("131.0.2903.86"));
+    for missing in ["", "   ", "0.0.0.0", " 0.0.0.0 "] {
+        assert!(!webview2_version_is_usable(missing), "{missing:?}");
+    }
+}
+
 #[cfg(windows)]
 #[test]
 fn current_user_package_query_and_uninstall_inventory_succeed_without_elevation() {

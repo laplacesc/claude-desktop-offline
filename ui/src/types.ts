@@ -6,8 +6,6 @@ export interface PortablePaths {
   exe_dir: string;
   pkg_dir: string;
   log_dir: string;
-  config_path: string;
-  webview_udf_dir: string;
   read_only_mode: boolean;
 }
 
@@ -28,14 +26,9 @@ export interface DriveInfo {
 }
 
 export interface InstalledPackage {
-  name: string;
-  family_name: string;
   full_name: string;
   version: string;
-  publisher: string;
-  architecture: string;
   install_location: string | null;
-  status_ok: boolean;
 }
 
 export interface ServiceStatus {
@@ -47,8 +40,6 @@ export interface ServiceStatus {
 
 export interface SquirrelStatus {
   installed: boolean;
-  update_exe: string | null;
-  app_dir: string | null;
 }
 
 export interface ServicingStatus {
@@ -61,7 +52,6 @@ export interface HostStatus {
   os_caption: string;
   arch: string;
   is_elevated: boolean;
-  user_sid: string;
   sideloading_enabled: boolean;
   drives: DriveInfo[];
   installed_packages: InstalledPackage[];
@@ -70,25 +60,14 @@ export interface HostStatus {
   squirrel_status: SquirrelStatus;
   servicing_status: ServicingStatus;
   portable_paths: PortablePaths;
-  read_only_warning: string | null;
 }
 
 export interface MsixManifestInfo {
   name: string;
-  publisher: string;
   version: string;
   architecture: string;
   display_name: string;
   requires_service_elevation: boolean;
-  service_names: string[];
-  execution_aliases: string[];
-}
-
-export interface SignatureInfo {
-  is_valid: boolean;
-  status: string;
-  signer_subject: string | null;
-  detail: string;
 }
 
 export type VersionRelation = "fresh" | "upgrade" | "same" | "downgrade";
@@ -97,7 +76,6 @@ export interface InspectedPackage {
   path: string;
   size_bytes: number;
   manifest: MsixManifestInfo;
-  signature: SignatureInfo;
   trusted: boolean;
   trust_error: string | null;
   relation: VersionRelation;
@@ -123,17 +101,13 @@ export interface InstallRequest {
 export interface InstallResult {
   action: string;
   installed_version: string;
-  target_drive: string | null;
   install_location: string | null;
-  provisioned: boolean;
   warning: string | null;
-  log_path: string | null;
 }
 
 export interface DeploymentStepEvent {
   step: number;
   total_steps: number;
-  phase: string;
   message: string;
   progress_pct: number | null;
 }
@@ -153,7 +127,6 @@ export interface DownloadResult {
   version: string;
   size_bytes: number;
   reused: boolean;
-  resolved_url: string;
 }
 export interface UninstallInventory {
   installed_packages: InstalledPackage[];
@@ -179,19 +152,11 @@ export interface UninstallResult {
   removed_provisioned: boolean;
   removed_squirrel: boolean;
   service_absent_verified: boolean;
-  service_query_code: number;
-  terminated_pids: number[];
-  removed_user_data_dirs: string[];
-  removed_cli_config: boolean;
-  removed_env_vars: string[];
-  firewall_notice: string;
   appx_data_warning: string;
-  log_path: string | null;
 }
 
 export interface LogFileEntry {
   file_name: string;
-  path: string;
   size_bytes: number;
   modified_epoch_secs: number;
 }

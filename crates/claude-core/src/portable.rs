@@ -194,10 +194,6 @@ impl RunLogger {
         self.write_line("WARN", msg);
     }
 
-    pub fn error(&mut self, msg: &str) {
-        self.write_line("ERROR", msg);
-    }
-
     fn write_line(&mut self, level: &str, msg: &str) {
         let ts = Local::now().format("%Y-%m-%d %H:%M:%S%.3f");
         let _ = writeln!(self.file, "[{ts}] [{level}] {msg}");

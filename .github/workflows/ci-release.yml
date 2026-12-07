@@ -29,6 +29,10 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-pc-windows-msvc,aarch64-pc-windows-msvc
+          components: clippy
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
 
       - name: Build UI
         working-directory: ui
@@ -39,6 +43,9 @@ jobs:
       - name: Run Workspace Tests
         run: cargo test --workspace --locked
 
+      - name: Lint Rust workspace (clippy, warnings denied)
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
       - name: Build x64 Portable Binary
         run: cargo build --release --locked --target x86_64-pc-windows-msvc -p claude-offline
 
@@ -48,6 +55,8 @@ jobs:
       - name: Package Portable Archives
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
           New-Item -ItemType Directory -Force -Path dist | Out-Null
 
           foreach ($arch in @(
@@ -55,14 +64,17 @@ jobs:
             @{ name = "arm64"; target = "aarch64-pc-windows-msvc" }
           )) {
             $stage = "dist/stage-$($arch.name)"
+            # Empty pkg/ is kept as a directory entry: ZipFile.CreateFromDirectory writes
+            # entries for empty folders, whereas Compress-Archive silently drops them.
             New-Item -ItemType Directory -Force -Path "$stage/pkg" | Out-Null
             Copy-Item "target/$($arch.target)/release/Claude-Offline.exe" "$stage/Claude-Offline.exe"
             Copy-Item "README.md" "$stage/README.md"
             Copy-Item "LICENSE" "$stage/LICENSE"
-            New-Item -ItemType File -Force -Path "$stage/pkg/.gitkeep" | Out-Null
 
-            $zipName = "Claude-Offline-win-$($arch.name).zip"
-            Compress-Archive -Path "$stage/*" -DestinationPath "dist/$zipName" -Force
+            $zipPath = Join-Path (Resolve-Path dist) "Claude-Offline-win-$($arch.name).zip"
+            [System.IO.Compression.ZipFile]::CreateFromDirectory(
+              (Resolve-Path $stage).Path, $zipPath,
+              [System.IO.Compression.CompressionLevel]::Optimal, $false)
             Remove-Item -Recurse -Force $stage
           }
 

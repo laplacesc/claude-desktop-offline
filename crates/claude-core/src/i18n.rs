@@ -1,48 +1,21 @@
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum Language {
+    #[default]
     #[serde(rename = "zh-CN")]
     ZhCn,
     #[serde(rename = "en-US")]
     EnUs,
 }
 
-impl Default for Language {
-    fn default() -> Self {
-        Self::ZhCn
-    }
-}
-
-impl Language {
-    pub fn parse(raw: &str) -> Option<Self> {
-        match raw.trim().to_ascii_lowercase().as_str() {
-            "zh" | "zh-cn" | "zh_cn" | "cn" => Some(Self::ZhCn),
-            "en" | "en-us" | "en_us" => Some(Self::EnUs),
-            _ => None,
-        }
-    }
-
-    pub fn code(&self) -> &'static str {
-        match self {
-            Self::ZhCn => "zh-CN",
-            Self::EnUs => "en-US",
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ThemeMode {
+    #[default]
     System,
     Light,
     Dark,
-}
-
-impl Default for ThemeMode {
-    fn default() -> Self {
-        Self::System
-    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -53,6 +26,9 @@ pub enum MsgKey {
     ReadOnlyFallbackWarning,
     ProvisionFailedNonFatal,
     SquirrelRemoved,
+    SquirrelUninstallTimedOut,
+    WebView2MissingTitle,
+    WebView2MissingBody,
 }
 
 pub fn msg(lang: Language, key: MsgKey) -> &'static str {
@@ -92,6 +68,20 @@ pub fn msg(lang: Language, key: MsgKey) -> &'static str {
         }
         (Language::EnUs, MsgKey::SquirrelRemoved) => {
             "Detected and removed legacy Squirrel installation."
+        }
+        (Language::ZhCn, MsgKey::SquirrelUninstallTimedOut) => {
+            "旧版 Squirrel 卸载程序 Update.exe 未在限定时间内退出，已强制结束并继续卸载。"
+        }
+        (Language::EnUs, MsgKey::SquirrelUninstallTimedOut) => {
+            "Legacy Squirrel Update.exe --uninstall did not exit in time; it was terminated and uninstall continued."
+        }
+        (Language::ZhCn, MsgKey::WebView2MissingTitle) => "Claude Offline — 缺少 WebView2 Runtime",
+        (Language::EnUs, MsgKey::WebView2MissingTitle) => "Claude Offline — WebView2 Runtime Missing",
+        (Language::ZhCn, MsgKey::WebView2MissingBody) => {
+            "当前 Windows 系统未安装可用的 Microsoft Edge WebView2 Runtime，无法启动图形界面。\n\n请安装 Evergreen WebView2 Runtime，或在命令提示符中使用命令行子命令运行 Claude-Offline.exe（status / download / install / uninstall）。"
+        }
+        (Language::EnUs, MsgKey::WebView2MissingBody) => {
+            "Microsoft Edge WebView2 Runtime is not installed on this Windows machine.\n\nPlease install the Evergreen WebView2 Runtime or run Claude-Offline.exe from a command prompt with CLI subcommands (status / download / install / uninstall)."
         }
     }
 }

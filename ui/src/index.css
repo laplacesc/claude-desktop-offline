@@ -42,16 +42,6 @@
     --font-sans: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei UI", sans-serif;
     --font-mono: "JetBrains Mono", "Cascadia Mono", "Consolas", "SFMono-Regular", ui-monospace, monospace;
 
-    /* Legacy variable aliases for safe transition */
-    --claude-bg: var(--surface-canvas);
-    --claude-surface: var(--surface-panel);
-    --claude-surface-subtle: var(--surface-well);
-    --claude-border: var(--border-hairline);
-    --claude-ink: var(--ink-primary);
-    --claude-muted: var(--ink-muted);
-    --claude-accent: var(--accent);
-    --claude-accent-hover: var(--accent-hover);
-
     --icon-check: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'><polyline points='3.2 8.2 6.5 11.4 12.8 4.6'/></svg>");
 
     accent-color: var(--accent);
@@ -115,10 +105,6 @@
 
 .font-mono-tabular {
   font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-}
-
-.tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 

@@ -56,6 +56,11 @@ export function UninstallView({
   const msixVer = inventory?.installed_packages[0]?.version ?? "—";
   const processCount = inventory?.running_owned_pids.length ?? 0;
 
+  const userDataTag =
+    inventory && inventory.user_data_dirs.length > 0
+      ? inventory.user_data_dirs.join(" · ")
+      : "%APPDATA%\\Claude · LocalAppData\\Claude*";
+  const cliConfigTag = inventory?.cli_config_dir ?? "~/.claude";
   const envTag =
     inventory && inventory.detected_env_vars.length > 0
       ? inventory.detected_env_vars.join(", ")
@@ -199,7 +204,7 @@ export function UninstallView({
               disabled={busy}
               onChange={setRemoveUserData}
               title={s.optUserDataTitle}
-              trailingTag="%APPDATA%\Claude · LocalAppData\Claude*"
+              trailingTag={userDataTag}
             />
 
             <CheckboxCard
@@ -214,7 +219,7 @@ export function UninstallView({
                   {s.optHighRiskBadge}
                 </span>
               }
-              trailingTag="~/.claude"
+              trailingTag={cliConfigTag}
             />
 
             <CheckboxCard
