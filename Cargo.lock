@@ -577,7 +577,7 @@ checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 
 [[package]]
 name = "claude-core"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "chrono",
  "futures-util",
@@ -596,7 +596,7 @@ dependencies = [
 
 [[package]]
 name = "claude-offline"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "clap",
  "claude-core",
@@ -609,17 +609,15 @@ dependencies = [
  "tauri-plugin-opener",
  "tokio",
  "tokio-util",
- "uuid",
 ]
 
 [[package]]
 name = "claude-win"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "claude-core",
  "serde",
  "serde_json",
- "thiserror 2.0.21",
  "uuid",
  "windows 0.58.0",
 ]
