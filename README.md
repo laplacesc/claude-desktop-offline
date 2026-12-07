@@ -16,10 +16,10 @@
   - **EV 发布者签名固定**：强制验证 `AppxManifest.xml`（`Name="Claude"`、`Family="Claude_pzs8sxrjxfjjc"`）与 Windows Authenticode 签名及固定 **Anthropic, PBC** EV 证书主体（通过 X.500 RDN 规范化兼容 `CertNameToStrW` 顺序与逗号格式差异）。
   - **安全 UAC 提权通道**：检测到需要管理员权限（如注册 `CoworkVMService` 系统服务或卸载清理）时自动弹出单次 UAC 提权工作进程，通过限制 ACL 的命名管道实时回传进度。
   - **原地降级不丢数据**：使用 `ForceUpdateFromAnyVersion` 原地部署，绝不在降级失败时卸载用户现有版本。
-  - **自定义 NTFS 盘符迁移**：支持在任意剩余空间 `>= 3.00 GiB`（`3,221,225,472` 字节精确判定）的固定 NTFS 盘符上安装或迁移，并支持无外部 License 的全用户预置（`ProvisionPackageForAllUsersAsync`）。
-  - **精准进程与服务清理**：卸载依次移除 MSIX 包、全用户预置、`CoworkVMService` 服务及孤立注册表项、遗留 Squirrel（`%LOCALAPPDATA%\AnthropicClaude`）安装与 4 个执行别名；终止自有进程时明确排除 `claude-code-helper`，默认保留 `~/.claude`、应用数据、`ANTHROPIC_*` 环境变量与外部防火墙规则（均提供可选清理开关）。
+  - **自定义 NTFS 盘符迁移**：支持在任意剩余空间 `>= 3.00 GiB`（`3,221,225,472` 字节精确判定）的固定 NTFS 盘符上安装或迁移（若目标盘尚未注册包卷将自动调用 `AddPackageVolumeAsync` 创建），并支持无外部 License 的全用户预置（`ProvisionPackageForAllUsersAsync`）。
+  - **精准进程与服务清理**：卸载依次移除 MSIX 包、全用户预置、`CoworkVMService` 服务（删除后轮询 SCM 确认返回 `1060` 不存在）及孤立注册表项、遗留 Squirrel（`%LOCALAPPDATA%\AnthropicClaude`，带超时保护防挂死）安装与 4 个执行别名；终止自有进程时明确排除 `claude-code-helper`，默认保留 `~/.claude`、应用数据、`ANTHROPIC_*` 环境变量与外部防火墙规则（均提供可选清理开关）。
 - **官方包两段式安全下载器**：显式解析 `https://claude.ai/api/desktop/win32/{x64|arm64}/msix/latest/redirect` 的 `307 Location` 至 `downloads.claude.ai`，对目标 URL 执行 `HEAD` 查询获取 `Content-Length` 与十六进制 MD5 `ETag`，下载并完成签名校验后原子落盘至 `./pkg`。
-- **桌面工作台双语界面**：采用 **Anthropic Warm Paper Craft（暖陶土 `#D97757` / `#E08364`）** 桌面工作台布局——全局顶栏实时展示宿主机状态、左侧导航栏常驻便携模式卡片、窗口级 `.msix` / `.msixbundle` 拖放遮罩识别、底部固定操作栏与可展开 6 步任务抽屉；支持实时 `zh-CN` / `en-US` 与跟随系统/浅色/深色主题切换，零外部 CDN 字体依赖。
+- **桌面工作台双语界面与统一图标家族**：采用 **Anthropic Warm Paper Craft（暖陶土 `#D97757` / `#E08364`）** 桌面工作台布局——全局顶栏实时展示宿主机状态、左侧导航栏常驻便携模式卡片、窗口级 `.msix` / `.msixbundle` 拖放遮罩识别、底部固定操作栏与可展开 6 步任务抽屉；支持实时 `zh-CN` / `en-US` 与跟随系统/浅色/深色三态主题切换，零外部 CDN 字体依赖。应用图标与姊妹项目 `ChatGPT Offline` 共享圆角方块与离线包角标家族语法，内嵌 16–256px 7 层 RGBA ICO 并由 SVG 源文件确定性生成。
 
 ---
 
@@ -42,7 +42,7 @@ Claude-Offline-portable/
 1. **安装与更新（Install & Update）**：支持窗口任意区域拖入或浏览 `.msix`/`.msixbundle` 安装包，自动校验 Anthropic EV 签名、版本关系（全新安装/升级/重装/降级）与 `CoworkVMService` 提权需求；在带容量进度条与「已安装于此盘」标识的 NTFS 盘符卡中选择目标盘符，并通过底部可展开的 6 步任务抽屉实时查看进度与 `HRESULT` 错误说明。
 2. **下载安装包（Download）**：选择 `x64` 或 `arm64` 架构（自动标注本机推荐架构），展示官方重定向通道与 4 项实时遥测（已下载、速率、预计剩余、校验阶段），完成校验后可一键「前往安装」。
 3. **卸载与清理（Uninstall & Cleanup）**：顶部 5 项实时资产清单展示 MSIX 应用包、全用户预置、`CoworkVMService`、遗留 Squirrel 与自有运行进程；默认仅安全终止关联进程（排除 `claude-code-helper`），并分区展示 3 项默认不勾选的高风险清理项（应用数据、`~/.claude` 标注高风险、已探测的 `ANTHROPIC_*` 环境变量）与安全边界说明。
-4. **运行日志（Logs & Diagnostics）**：满高左右分栏诊断工作台，左侧支持文件名检索与操作类型标签（安装/卸载/下载），右侧提供 `全部`/`INFO`/`WARN`/`ERROR` 级别过滤、自动换行、行号与级别着色、一键复制日志正文与完整诊断摘要，以及快捷打开 `pkg/` 与 `log/` 目录。
+4. **运行日志（Logs & Diagnostics）**：满高左右分栏诊断工作台，左侧支持文件名检索与操作类型标签（安装/卸载/下载），右侧提供 `全部`/`INFO`/`WARN`/`ERROR` 级别过滤、日志正文关键词搜索、自动换行、行号与级别着色、一键复制日志正文与完整诊断摘要，刷新自动重载当前打开日志，以及快捷打开 `pkg/` 与 `log/` 目录。
 
 ### 界面截图
 
