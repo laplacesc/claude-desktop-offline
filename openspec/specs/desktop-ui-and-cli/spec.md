@@ -6,40 +6,16 @@
 
 ## Requirements
 
-### Requirement: Four-view desktop navigation and live environment header
-The desktop GUI SHALL provide a top status bar displaying host OS build, architecture, privilege status, and installed Claude Desktop state alongside a four-view sidebar navigation (`Install / Migrate`, `Download`, `Uninstall / Cleanup`, `Logs / Diagnostics`) styled with Claude's warm terracotta accent (`#D97757`) in both light and dark themes.
-
-#### Scenario: Startup environment inspection in GUI
-- **WHEN** the user opens `Claude-Offline.exe` in GUI mode
-- **THEN** the top status bar and Install view automatically reflect detected host readiness, any installed `Claude` MSIX or legacy Squirrel state, and any valid `.msix` discovered in `pkg/`
-
-### Requirement: Drag-and-drop MSIX selection and real-time progress streaming
-The Install view SHALL allow selecting an `.msix` file via file picker or drag-and-drop, display parsed package identity/version/architecture and Anthropic EV Authenticode signature status before deployment, and render real-time step progress and human-readable Appx error explanations (`0x80073CF3`, `0x80073CF6`, `0x80073CF9`, `0x80073D02`, `0x80073D06`, `0x80073D19`, `0x80073D28`, `0x80070005`, `0x800B0109`).
-
-#### Scenario: Dropping a mismatched or unsigned MSIX onto the Install view
-- **WHEN** the user drops an `.msix` file with an invalid signature, non-Anthropic publisher, or wrong CPU architecture onto the Install view
-- **THEN** the package card immediately surfaces the verification failure reason and disables the install action until a valid package is chosen
-
-### Requirement: Dedicated Download, Uninstall, and Diagnostics views
-The Download view SHALL support architecture selection (`x64`/`arm64`), resolved version display, byte/percentage progress, and cancellation; the Uninstall view SHALL display pre-uninstall inventory (MSIX, `CoworkVMService`, legacy Squirrel) and three default-unchecked opt-in checkboxes (user data, `~/.claude`, `ANTHROPIC_*` environment variables); and the Logs view SHALL browse historical run logs, export diagnostic summaries, and open `pkg/` or `log/`.
-
-#### Scenario: Opt-in cleanup warnings in Uninstall view
-- **WHEN** the user navigates to the Uninstall view
-- **THEN** the user data, `~/.claude`, and `ANTHROPIC_*` cleanup checkboxes default to unchecked, and a visible notice states that Windows may still remove packaged app data and that firewall rules are never auto-deleted
-
-### Requirement: Live bilingual switching between Simplified Chinese and English
-The GUI SHALL provide an immediate language toggle between `简体中文` (`zh-CN`) and `English` (`en-US`) that updates all navigation labels, status badges, step logs, and translated Appx error descriptions without requiring an application restart.
-
-#### Scenario: Toggling language mid-session
-- **WHEN** the user switches the language toggle from `zh-CN` to `en-US`
-- **THEN** all visible UI text updates immediately to English and persists to `config.json` when writable
-
 ### Requirement: Headless CLI subcommands for automated provisioning
-The executable SHALL expose `status`, `download`, `install`, and `uninstall` subcommands supporting scripted flags (`--arch`, `--out-dir`, `--package`, `--drive`, `--force`, `--skip-provision`, `--remove-user-data`, `--remove-cli-config`, `--clean-env-vars`, `--clean-firewall`, `--json`, `--lang`) without opening any GUI window.
+The executable SHALL expose `status`, `download`, `install`, and `uninstall` subcommands supporting scripted flags (`--arch`, `--package`, `--drive`, `--force`, `--skip-provision`, `--allow-downgrade`, `--remove-user-data`, `--remove-cli-config`, `--clean-env-vars`, `--clean-firewall`, `--json`) without opening any GUI window, and SHALL accept command-line arguments containing non-UTF-8 characters without panicking.
 
 #### Scenario: Automated batch installation via CLI
 - **WHEN** an administrator runs `Claude-Offline.exe install --drive D: --force`
 - **THEN** the executable runs headlessly in the console, prints step progress (or JSON events with `--json`), and exits `0` on verified success or non-zero on failure
+
+#### Scenario: Argument that is not valid UTF-8
+- **WHEN** the executable is started with an argument that is not valid UTF-8
+- **THEN** it prints a usage error and exits non-zero instead of panicking
 
 ### Requirement: Persistent desktop workbench shell and global environment header
 The desktop GUI SHALL render a full-viewport workbench with a fixed top status bar, a fixed left navigation rail covering all four views (`Install`, `Download`, `Uninstall`, `Logs`), and an adaptive main workspace. The top bar SHALL display the brand mark, installed version, Windows build and architecture, privilege and sideloading states, and language (`zh-CN` / `en-US`) and theme (`system` / `light` / `dark`) controls, while the rail footer SHALL show portable mode and `pkg/` status.
@@ -104,11 +80,19 @@ The Uninstall view SHALL display a five-item pre-uninstall inventory (MSIX packa
 - **THEN** the Uninstall view exits the loading placeholder state, displays a localized error banner describing the failure, and keeps the Refresh button enabled so the user can retry detection
 
 ### Requirement: Full-height filterable Logs and Diagnostics workbench
-The Logs view SHALL fill the available workspace height with a split-pane layout: a searchable left list of historical log files tagged by operation type (install, uninstall, download) and a right viewer providing level filtering (`All`, `INFO`, `WARN`, `ERROR`), word-wrap toggle, line-numbered level-highlighted monospace output, copy log content, copy structured diagnostic summary, refresh, and quick buttons to open `pkg/` and `log/`.
+The Logs view SHALL fill the available workspace height with a split-pane layout: a searchable left list of historical log files tagged by operation type (install, uninstall, download) and a right viewer providing level filtering (`All`, `INFO`, `WARN`, `ERROR`), a text search over log content, word-wrap toggle, line-numbered level-highlighted monospace output, copy log content, copy structured diagnostic summary, refresh, and quick buttons to open `pkg/` and `log/`.
 
 #### Scenario: Filtering log entries and exporting diagnostic summary
 - **WHEN** the user selects a log file, filters by `WARN` or `ERROR`, and clicks Copy Diagnostic Summary
 - **THEN** the viewer displays only matching log lines with preserved line context and copies host status, service/Squirrel/servicing diagnostics, and active log tail to the clipboard with confirmation feedback
+
+#### Scenario: Level highlighting matches the written log format
+- **WHEN** a log file contains lines written as `[timestamp] [WARN] message`
+- **THEN** the viewer renders the `WARN` level with its warning color and the `WARN` filter keeps that line
+
+#### Scenario: Searching log content
+- **WHEN** the user types a term in the content search box
+- **THEN** only lines containing the term (case-insensitive) remain visible
 
 ### Requirement: Offline-safe dual-theme visual system, bilingual switching, and CLI parity
 The GUI SHALL implement light, dark, and system-following themes styled with Claude's warm terracotta accent (`#D97757` light / `#E08364` dark) and warm paper/obsidian surfaces using only locally bundled assets and system font stacks compatible with strict `default-src 'self'` CSP, support live `zh-CN` / `en-US` switching persisted to writable `config.json` without restart, and preserve all headless CLI subcommands (`status`, `download`, `install`, `uninstall`) and flags unchanged.
@@ -116,3 +100,35 @@ The GUI SHALL implement light, dark, and system-following themes styled with Cla
 #### Scenario: Toggling language and theme at runtime under offline CSP
 - **WHEN** the user switches language between `zh-CN` and `en-US` or switches theme across `system`, `light`, and `dark` with no network access
 - **THEN** all labels, status pills, stepper items, filters, and error hints update immediately with zero blocked external asset requests and persist to `config.json` when writable
+
+### Requirement: Log viewer refresh reloads the selected file
+Refresh in the Logs view SHALL reload the content of the currently selected log file, and SHALL select the first remaining log when the selected file no longer exists.
+
+#### Scenario: Selected log was deleted
+- **WHEN** the selected log file is deleted and the user clicks Refresh
+- **THEN** the viewer selects and shows the first remaining log file
+
+### Requirement: Recoverable application startup failure
+If the initial host inspection fails, the GUI SHALL leave the loading state, show a localized error with the failure reason, and offer a retry action that repeats the inspection.
+
+#### Scenario: Bootstrap inspection rejects
+- **WHEN** the startup IPC call `get_app_bootstrap` rejects with an error
+- **THEN** the GUI shows an error panel with the message and a Retry button, and a successful retry loads the normal workbench
+
+### Requirement: Install readiness reflects the selected drive
+The Install view SHALL disable the primary action while the selected target drive is not a fixed NTFS volume with at least `3 GiB` free, and SHALL show the reason next to the action. After a download completes, the install handoff SHALL load the package that was just downloaded regardless of host architecture.
+
+#### Scenario: Default drive becomes ineligible
+- **WHEN** the remembered target drive is FAT32 or has less than `3 GiB` free
+- **THEN** the primary install action stays disabled until an eligible drive is selected
+
+#### Scenario: Handoff after cross-architecture download
+- **WHEN** an `arm64` package is downloaded on an `x64` host and the user chooses Go to Install
+- **THEN** the Install view inspects and shows that downloaded `arm64` package
+
+### Requirement: Uninstall cleanup rows show detected locations
+The Uninstall view SHALL show the actual user data directories, CLI config directory and detected `ANTHROPIC_*` variables returned by the inventory for each opt-in cleanup row, falling back to the documented default locations only when the inventory has none.
+
+#### Scenario: Inventory returns concrete paths
+- **WHEN** the inventory lists user data directories and a CLI config directory
+- **THEN** each cleanup row displays those exact paths

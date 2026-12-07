@@ -57,7 +57,10 @@ export function CheckboxCard({
           </div>
         </div>
         {trailingTag && (
-          <span className="shrink-0 max-w-[330px] truncate px-2 py-0.5 rounded-md border border-[var(--border-hairline)] bg-[var(--surface-well)] text-[11px] font-mono-tabular text-[var(--ink-secondary)]">
+          <span
+            title={trailingTag}
+            className="shrink-0 max-w-[330px] truncate px-2 py-0.5 rounded-md border border-[var(--border-hairline)] bg-[var(--surface-well)] text-[11px] font-mono-tabular text-[var(--ink-secondary)]"
+          >
             {trailingTag}
           </span>
         )}

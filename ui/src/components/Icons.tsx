@@ -172,15 +172,6 @@ export function MonitorIcon({ className = "w-3.5 h-3.5" }: { className?: string 
   );
 }
 
-export function InfoIcon({ className = "w-4 h-4" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" className={className} aria-hidden="true">
-      <circle cx="10" cy="10" r="7" />
-      <path strokeLinecap="round" d="M10 9v4.2m0-6.7h.01" />
-    </svg>
-  );
-}
-
 export function SlidersIcon({ className = "w-4 h-4" }: { className?: string }) {
   return (
     <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" className={className} aria-hidden="true">

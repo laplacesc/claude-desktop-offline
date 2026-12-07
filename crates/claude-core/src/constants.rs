@@ -1,6 +1,3 @@
-pub const APP_DISPLAY_NAME: &str = "Claude Desktop";
-pub const APP_TOOL_NAME: &str = "Claude Offline";
-pub const APP_EXE_NAME: &str = "Claude-Offline.exe";
 pub const APP_PORTABLE_FALLBACK_DIR: &str = "Claude-Offline";
 pub const APP_PIPE_PREFIX: &str = r"\\.\pipe\claude-offline-";
 

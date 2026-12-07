@@ -128,6 +128,8 @@ cargo build --release --locked --target x86_64-pc-windows-msvc -p claude-offline
 ```
 
 > 说明：`src-tauri/Cargo.toml` 默认启用 `custom-protocol` 特性以将 `ui/dist` 静态资源内嵌进单文件便携版（因此需先执行 `npm --prefix ui run build`）。若在本地调试前端热更新，可先启动 `npm --prefix ui run dev`，再用 `cargo run -p claude-offline --no-default-features` 连接 `http://localhost:1420`。
+>
+> 图标：修改 `src-tauri/icons/source/*.svg` 后，执行 `npm --prefix ui run icons` 重新生成 `src-tauri/icons/*`（PNG 与 ICO），再重新构建。
 
 ---
 

@@ -1,5 +1,5 @@
 use crate::constants::{
-    APP_FAMILY_NAME, APP_PACKAGE_NAME, APP_PUBLISHER, LEGACY_MSIX_FILENAME, MIN_MSIX_SIZE_BYTES,
+    APP_PACKAGE_NAME, APP_PUBLISHER, LEGACY_MSIX_FILENAME,
     PINNED_PUBLISHER_C, PINNED_PUBLISHER_CN, PINNED_PUBLISHER_O, PINNED_PUBLISHER_SERIAL,
     msix_filename_for_arch, normalize_arch,
 };
@@ -155,11 +155,6 @@ pub fn parse_appx_manifest_xml(xml: &str) -> Result<MsixManifestInfo, AppError> 
     loop {
         match &reader.read_event_into(&mut buf) {
             Ok(Event::Start(e)) | Ok(Event::Empty(e)) => {
-                let is_empty = matches!(
-                    reader.decoder().decode(e.name().as_ref()),
-                    Ok(_)
-                );
-                let _ = is_empty;
                 let local = local_name(e.name().as_ref());
                 match local.as_str() {
                     "Identity" => {
@@ -507,12 +502,4 @@ pub fn compare_versions(a: &str, b: &str) -> Ordering {
         parts
     };
     parse_tuple(a).cmp(&parse_tuple(b))
-}
-
-pub fn expected_family_name() -> &'static str {
-    APP_FAMILY_NAME
-}
-
-pub fn default_min_msix_size() -> u64 {
-    MIN_MSIX_SIZE_BYTES
 }

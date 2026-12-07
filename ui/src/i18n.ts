@@ -4,6 +4,8 @@ export const strings = {
   "zh-CN": {
     appTitle: "Claude Offline",
     appSubtitle: "Windows 离线安装与管理",
+    bootFailedTitle: "主机环境检测失败",
+    bootRetry: "重试",
     navInstall: "安装与更新",
     navDownload: "下载安装包",
     navUninstall: "卸载与清理",
@@ -19,7 +21,6 @@ export const strings = {
     portableTitle: "便携模式",
     portableWritable: "可写",
     portableReadOnly: "只读",
-    readOnlyBadge: "只读目录模式",
     readOnlyTip: "当前目录不可写，配置与日志已自动重定向至系统临时目录；安装包仍优先从程序同级 pkg/ 目录读取。",
     pkgReadyOne: "pkg/ 已就绪 · 已识别安装包",
     pkgReadyNone: "pkg/ 暂无有效安装包",
@@ -27,13 +28,8 @@ export const strings = {
     openPkgDir: "打开 pkg 目录",
 
     // Host & Install
-    envTitle: "主机环境",
-    osLabel: "系统版本",
-    archLabel: "处理器架构",
-    adminLabel: "权限状态",
     adminElevated: "已提权 (管理员)",
     adminStandard: "标准用户 (执行变更时触发 UAC)",
-    sideloadLabel: "旁加载策略",
     sideloadOn: "已开启",
     sideloadOff: "未开启 (安装时自动开启)",
     servicingPending: "检测到 Windows Servicing 待重启状态，建议先重启再执行 MSIX 部署。",
@@ -41,7 +37,6 @@ export const strings = {
     dropOverlaySub: "支持 .msix 与 .msixbundle 文件，将自动验证 AppxManifest 与 Anthropic EV 签名",
 
     pkgCardTitle: "离线安装包",
-    pkgDetected: "已识别本地安装包",
     pkgNone: "未在 pkg/ 目录发现 Claude MSIX 安装包",
     pkgPickBtn: "选择本地 MSIX",
     pkgDropHint: "支持将 .msix / .msixbundle 拖入窗口任意位置",
@@ -63,6 +58,7 @@ export const strings = {
     driveLow: "低于 3 GiB 最低要求",
     driveNonNtfs: "非 NTFS",
     driveInstalledHere: "已安装于此盘",
+    driveUnavailable: "不是可用的本地固定磁盘",
 
     deployOptionsTitle: "部署选项",
     optForce: "强制关闭运行中的 Claude 与 Cowork 进程",
@@ -72,12 +68,12 @@ export const strings = {
     installBtn: "开始安装 / 部署",
     installingBtn: "正在部署...",
     installSuccess: "部署完成",
-    installStepsTitle: "部署进度",
     summaryTarget: "目标",
     summaryNeedsAdmin: "需要管理员权限",
     summaryNoPkg: "请先选择或拖入本地 MSIX 安装包",
     summaryUntrusted: "当前安装包未通过 EV 签名校验，已禁止部署",
     summaryDowngradeBlocked: "检测到版本降级，请先勾选“允许降级安装”",
+    summaryDriveBlocked: "目标盘不可用",
     installStepLabels: ["预检", "校验 EV", "规划", "旁加载", "WinRT 部署", "预置完成"] as readonly string[],
 
     // Progress Drawer
@@ -160,6 +156,7 @@ export const strings = {
     logsEmpty: "暂无日志文件",
     logsSelectHint: "选择左侧日志文件查看详情",
     logsFilterPlaceholder: "筛选日志文件...",
+    logsSearchPlaceholder: "搜索日志内容...",
     logsLevelAll: "全部",
     logsWordWrap: "自动换行",
     logsNoMatch: "当前筛选条件下无匹配日志行",
@@ -175,6 +172,8 @@ export const strings = {
   "en-US": {
     appTitle: "Claude Offline",
     appSubtitle: "Windows Offline Installer & Manager",
+    bootFailedTitle: "Host inspection failed",
+    bootRetry: "Retry",
     navInstall: "Install & Update",
     navDownload: "Download MSIX",
     navUninstall: "Uninstall",
@@ -190,7 +189,6 @@ export const strings = {
     portableTitle: "Portable Mode",
     portableWritable: "Writable",
     portableReadOnly: "Read-Only",
-    readOnlyBadge: "Read-Only Dir Mode",
     readOnlyTip: "Executable directory is read-only; config and logs redirect to system temp while pkg/ still reads alongside the binary.",
     pkgReadyOne: "pkg/ ready · Package detected",
     pkgReadyNone: "pkg/ has no valid package",
@@ -198,13 +196,8 @@ export const strings = {
     openPkgDir: "Open pkg/",
 
     // Host & Install
-    envTitle: "Host Environment",
-    osLabel: "Windows Build",
-    archLabel: "Architecture",
-    adminLabel: "Privilege",
     adminElevated: "Elevated (Admin)",
     adminStandard: "Standard User (UAC on apply)",
-    sideloadLabel: "Sideloading",
     sideloadOn: "Enabled",
     sideloadOff: "Disabled (Auto-enabled on install)",
     servicingPending: "Windows Servicing pending reboot detected; reboot before MSIX deployment if install fails.",
@@ -212,7 +205,6 @@ export const strings = {
     dropOverlaySub: "Supports .msix and .msixbundle with automatic AppxManifest & Anthropic EV verification",
 
     pkgCardTitle: "Offline Package",
-    pkgDetected: "Detected Local Package",
     pkgNone: "No Claude MSIX found in pkg/",
     pkgPickBtn: "Browse MSIX",
     pkgDropHint: "Drag and drop a .msix / .msixbundle anywhere in the window",
@@ -234,6 +226,7 @@ export const strings = {
     driveLow: "Below 3 GiB requirement",
     driveNonNtfs: "Not NTFS",
     driveInstalledHere: "Installed Here",
+    driveUnavailable: "Not an available local fixed drive",
 
     deployOptionsTitle: "Deployment Options",
     optForce: "Force close running Claude & Cowork processes",
@@ -243,12 +236,12 @@ export const strings = {
     installBtn: "Install / Deploy",
     installingBtn: "Deploying...",
     installSuccess: "Deployment Complete",
-    installStepsTitle: "Deployment Progress",
     summaryTarget: "Target",
     summaryNeedsAdmin: "Requires Admin",
     summaryNoPkg: "Select or drop a local MSIX package first",
     summaryUntrusted: "Package failed EV signature verification; deployment blocked",
     summaryDowngradeBlocked: "Version downgrade detected; confirm downgrade option to continue",
+    summaryDriveBlocked: "Target drive unavailable",
     installStepLabels: ["Preflight", "Verify EV", "Plan", "Sideload", "WinRT Deploy", "Provision"] as readonly string[],
 
     // Progress Drawer
@@ -331,9 +324,10 @@ export const strings = {
     logsEmpty: "No log files yet",
     logsSelectHint: "Select a log file on the left to inspect",
     logsFilterPlaceholder: "Filter log files...",
+    logsSearchPlaceholder: "Search log content...",
     logsLevelAll: "All",
     logsWordWrap: "Word Wrap",
-    logsNoMatch: "No log lines match the selected level",
+    logsNoMatch: "No log lines match the current filters",
     logsTagInstall: "Install",
     logsTagUninstall: "Uninstall",
     logsTagDownload: "Download",

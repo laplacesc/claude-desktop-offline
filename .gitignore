@@ -9,6 +9,8 @@ ui/dist/
 # Portable runtime artifacts & downloaded MSIX payloads
 pkg/*.msix
 pkg/*.msixbundle
+pkg/*.appx
+pkg/.claude-offline-dl-*/
 log/*.log
 config.json
 dist/
@@ -16,6 +18,7 @@ dist/
 # OS & editor junk
 .DS_Store
 Thumbs.db
+desktop.ini
 *.swp
 .idea/
 .vscode/

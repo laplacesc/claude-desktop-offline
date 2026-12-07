@@ -180,16 +180,14 @@ impl From<StructuredError> for AppError {
 }
 
 pub fn extract_hresult(text: &str) -> Option<String> {
-    let bytes = text.as_bytes();
-    for i in 0..bytes.len().saturating_sub(9) {
-        if bytes[i] == b'0' && (bytes[i + 1] == b'x' || bytes[i + 1] == b'X') {
-            let slice = &text[i + 2..i + 10];
-            if slice.bytes().all(|b| b.is_ascii_hexdigit()) {
-                return Some(format!("0x{}", slice.to_ascii_uppercase()));
-            }
-        }
-    }
-    None
+    text.as_bytes().windows(10).find_map(|w| {
+        let (prefix, digits) = w.split_at(2);
+        let is_hex = prefix[0] == b'0'
+            && prefix[1].eq_ignore_ascii_case(&b'x')
+            && digits.iter().all(u8::is_ascii_hexdigit);
+        // All-ASCII hex digits, so the bytes are valid UTF-8 one-to-one.
+        is_hex.then(|| format!("0x{}", String::from_utf8_lossy(digits).to_ascii_uppercase()))
+    })
 }
 
 pub fn explain_appx_hresult(hresult: &str, lang: Language) -> Option<&'static str> {

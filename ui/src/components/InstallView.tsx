@@ -31,7 +31,7 @@ interface Props {
   selectedDrive: string;
   onDriveChange: (drive: string) => void;
   onInspectPackage: (path: string) => Promise<void>;
-  onInstall: (req: InstallRequest) => Promise<InstallResult>;
+  onInstall: (req: InstallRequest) => Promise<void>;
   busy: boolean;
   steps: DeploymentStepEvent[];
   installResult: InstallResult | null;
@@ -77,8 +77,22 @@ export function InstallView({
       : null;
 
   const isDowngradeBlocked = selectedPkg?.relation === "downgrade" && !allowDowngrade;
+  const targetDrive = host.drives.find((d) =>
+    selectedDrive.toUpperCase().startsWith(d.letter.toUpperCase()),
+  );
+  const driveIssue = !targetDrive?.is_fixed
+    ? s.driveUnavailable
+    : targetDrive.file_system.toUpperCase() !== "NTFS"
+      ? s.driveNonNtfs
+      : targetDrive.free_bytes < threeGiB
+        ? s.driveLow
+        : null;
   const canInstall =
-    !busy && selectedPkg !== null && selectedPkg.trusted && !isDowngradeBlocked;
+    !busy &&
+    selectedPkg !== null &&
+    selectedPkg.trusted &&
+    !isDowngradeBlocked &&
+    driveIssue === null;
 
   const relationText = selectedPkg
     ? selectedPkg.installed_version &&
@@ -93,6 +107,13 @@ export function InstallView({
     <span className="text-[var(--status-danger)] font-medium">{s.summaryUntrusted}</span>
   ) : isDowngradeBlocked ? (
     <span className="text-[var(--status-warn)] font-medium">{s.summaryDowngradeBlocked}</span>
+  ) : driveIssue ? (
+    <span className="text-[var(--status-warn)] font-medium truncate">
+      {s.summaryDriveBlocked}{" "}
+      <strong className="font-mono-tabular">{selectedDrive}</strong>
+      {" · "}
+      {driveIssue}
+    </span>
   ) : (
     <span className="truncate">
       {s.summaryTarget}:{" "}

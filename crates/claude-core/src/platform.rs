@@ -64,6 +64,14 @@ pub struct SquirrelStatus {
     pub app_dir: Option<String>,
 }
 
+/// Result of running the legacy Squirrel uninstaller.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SquirrelUninstallOutcome {
+    pub removed: bool,
+    /// `Update.exe --uninstall` exceeded `SQUIRREL_UNINSTALL_TIMEOUT_SECS` and was terminated.
+    pub timed_out: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 pub struct ServicingStatus {
     pub pending_reboot: bool,
@@ -112,7 +120,8 @@ pub struct InspectedPackage {
     pub signature: SignatureInfo,
     pub trusted: bool,
     pub trust_error: Option<String>,
-    pub version_relation: VersionRelation,
+    pub relation: VersionRelation,
+    pub installed_version: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -214,7 +223,7 @@ pub trait PlatformAdapter: AuthenticodeVerifier {
     fn terminate_process(&self, pid: u32) -> Result<(), AppError>;
     fn clean_execution_aliases(&self, family_name: &str) -> Result<(), AppError>;
     fn detect_squirrel(&self) -> SquirrelStatus;
-    fn uninstall_squirrel(&self) -> Result<bool, AppError>;
+    fn uninstall_squirrel(&self) -> Result<SquirrelUninstallOutcome, AppError>;
     fn detect_anthropic_env_vars(&self) -> Vec<String>;
     fn clean_anthropic_env_vars(&self) -> Result<Vec<String>, AppError>;
     fn remove_dir_if_exists(&self, path: &Path) -> Result<bool, AppError>;
@@ -346,7 +355,7 @@ pub fn inspect_msix_with_host(
     };
 
     let official_installed = installed.iter().find(|p| is_official_installed_package(p));
-    let version_relation = match official_installed {
+    let relation = match official_installed {
         None => VersionRelation::Fresh,
         Some(existing) => match compare_versions(&manifest.version, &existing.version) {
             Ordering::Greater => VersionRelation::Upgrade,
@@ -362,7 +371,8 @@ pub fn inspect_msix_with_host(
         signature,
         trusted,
         trust_error,
-        version_relation,
+        relation,
+        installed_version: official_installed.map(|p| p.version.clone()),
     })
 }
 
@@ -801,13 +811,16 @@ where
     emit(4, "squirrel", "Checking for legacy Squirrel installation".to_string(), Some(58), &mut logger, &mut on_event);
     let squirrel = adapter.detect_squirrel();
     let removed_squirrel = if squirrel.installed {
-        let ok = adapter.uninstall_squirrel()?;
-        if ok {
-            if let Some(l) = logger.as_mut() {
+        let outcome = adapter.uninstall_squirrel()?;
+        if let Some(l) = logger.as_mut() {
+            if outcome.timed_out {
+                l.warn(msg(req.lang, MsgKey::SquirrelUninstallTimedOut));
+            }
+            if outcome.removed {
                 l.info(msg(req.lang, MsgKey::SquirrelRemoved));
             }
         }
-        ok
+        outcome.removed
     } else {
         false
     };

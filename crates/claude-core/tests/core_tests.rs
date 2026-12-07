@@ -5,16 +5,17 @@ use claude_core::downloader::{
     AuthenticodeVerifier, DownloadSourceOverrides, download_official_package,
     extract_version_from_url, parse_hex_md5_etag,
 };
-use claude_core::error::AppError;
-use claude_core::i18n::Language;
+use claude_core::error::{AppError, extract_hresult};
+use claude_core::i18n::{Language, MsgKey, msg};
 use claude_core::msix::{
     SignatureInfo, discover_local_msix, dns_equivalent_for_anthropic, matches_pinned_anthropic_ev,
     parse_appx_manifest_xml, parse_x500_rdns, verify_package_contract,
 };
 use claude_core::platform::{
     DriveInfo, HostStatus, InstallRequest, InstalledPackage, PlatformAdapter, ProcessRecord,
-    ServiceStatus, ServicingStatus, SquirrelStatus, UninstallRequest, build_uninstall_inventory,
-    check_free_space, execute_install_with_min_size, execute_uninstall, is_app_owned_process,
+    ServiceStatus, ServicingStatus, SquirrelStatus, SquirrelUninstallOutcome, UninstallRequest,
+    build_uninstall_inventory, check_free_space, execute_install_with_min_size, execute_uninstall,
+    is_app_owned_process,
 };
 use claude_core::portable::{PortableConfig, PortablePaths, RunLogger};
 use md5::{Digest, Md5};
@@ -88,6 +89,7 @@ struct MockState {
     fail_provision: bool,
     keep_pkg_after_remove: bool,
     service_stays_1072: bool,
+    squirrel_times_out: bool,
 }
 
 struct MockPlatform {
@@ -304,11 +306,14 @@ impl PlatformAdapter for MockPlatform {
         self.state.lock().unwrap().squirrel.clone()
     }
 
-    fn uninstall_squirrel(&self) -> Result<bool, AppError> {
+    fn uninstall_squirrel(&self) -> Result<SquirrelUninstallOutcome, AppError> {
         let mut s = self.state.lock().unwrap();
         s.calls.push("uninstall_squirrel".to_string());
         s.squirrel.installed = false;
-        Ok(true)
+        Ok(SquirrelUninstallOutcome {
+            removed: true,
+            timed_out: s.squirrel_times_out,
+        })
     }
 
     fn detect_anthropic_env_vars(&self) -> Vec<String> {
@@ -630,6 +635,8 @@ fn uninstall_process_ownership_squirrel_1060_and_opt_in_boundaries() {
         update_exe: Some("C:\\Users\\test\\AppData\\Local\\AnthropicClaude\\Update.exe".to_string()),
         app_dir: Some("C:\\Users\\test\\AppData\\Local\\AnthropicClaude".to_string()),
     };
+    // Hung Update.exe: the uninstall must still finish and record a warning.
+    state.squirrel_times_out = true;
     state.env_vars = vec!["ANTHROPIC_API_KEY".to_string()];
     state.processes = vec![
         ProcessRecord {
@@ -678,6 +685,8 @@ fn uninstall_process_ownership_squirrel_1060_and_opt_in_boundaries() {
 
     assert_eq!(res.terminated_pids, vec![101]);
     assert!(res.removed_squirrel);
+    let log = fs::read_to_string(res.log_path.as_deref().expect("uninstall log")).unwrap();
+    assert!(log.contains("[WARN] Legacy Squirrel Update.exe --uninstall did not exit in time"));
     assert!(res.service_absent_verified);
     assert_eq!(res.service_query_code, 1060);
     assert!(data_dir.exists());
@@ -686,6 +695,36 @@ fn uninstall_process_ownership_squirrel_1060_and_opt_in_boundaries() {
     assert!(res.firewall_notice.contains("preserved"));
     // claude-code-helper remained untouched
     assert_eq!(adapter.list_processes().unwrap().len(), 1);
+}
+
+#[test]
+fn extract_hresult_handles_multibyte_text() {
+    // "0x" followed by multi-byte characters must not panic on a char boundary.
+    assert_eq!(extract_hresult("错误 0x中文消息的一部分"), None);
+    assert_eq!(extract_hresult("尾部 0x"), None);
+    assert_eq!(
+        extract_hresult("部署失败（错误 0x80073cf3）：程序包无法更新"),
+        Some("0x80073CF3".to_string())
+    );
+    assert_eq!(
+        extract_hresult("0x8007中文 then 0X80070005"),
+        Some("0x80070005".to_string())
+    );
+}
+
+#[test]
+fn read_only_and_webview2_messages_exist_in_both_languages() {
+    for key in [
+        MsgKey::ReadOnlyFallbackWarning,
+        MsgKey::WebView2MissingTitle,
+        MsgKey::WebView2MissingBody,
+        MsgKey::SquirrelUninstallTimedOut,
+    ] {
+        let zh = msg(Language::ZhCn, key);
+        let en = msg(Language::EnUs, key);
+        assert!(!zh.is_empty() && !en.is_empty());
+        assert_ne!(zh, en, "{key:?} must be localized");
+    }
 }
 
 #[tokio::test]
