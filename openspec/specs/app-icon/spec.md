@@ -18,14 +18,14 @@
 - **THEN** the window title bar and taskbar button show the same Claude Offline icon as the executable file in Explorer
 
 ### Requirement: Shared icon family grammar
-The icon SHALL use the family grammar shared with `chatgpt-offline`: a full-bleed rounded-square tile with 22% corner radius, a vertical brand gradient, a subtle top inner highlight, and a single bold light glyph centered on the tile. Claude Offline SHALL use a `#D97757` to `#C66546` tile and a `#FAF9F5` glyph.
+The icon SHALL use the family grammar shared with `chatgpt-offline`: a full-bleed rounded-square tile with 22% corner radius, a subtle vertical tile gradient, a hairline edge, and a single bold glyph centered on the tile. Claude Offline SHALL follow the official Claude app icon look: a `#DB7A5A` to `#C9694A` tile and a `#F5F0E8` glyph.
 
 #### Scenario: Side-by-side family check
 - **WHEN** the Claude Offline and ChatGPT Offline icons are rendered next to each other at the same size on light and dark backgrounds
 - **THEN** both show identical tile shape, corner radius, highlight treatment, glyph stroke weight class and badge placement, differing only in tile color and glyph
 
 ### Requirement: Offline package badge on large sizes only
-Icon images at 128 pixels and above SHALL carry the shared offline-package badge: a light rounded-square chip with a down-arrow-into-tray mark, docked inside the lower-right corner of the tile. Images at 64 pixels and below SHALL NOT carry the badge.
+Icon images at 128 pixels and above SHALL carry the shared offline-package badge: a solid circular chip with a down-arrow-onto-baseline mark, separated from the tile by a ring in the tile color and docked inside the lower-right corner of the tile. Images at 64 pixels and below SHALL NOT carry the badge.
 
 #### Scenario: Badge presence by size
 - **WHEN** the 256 and 128 pixel images are compared with the 64, 48, 32, 24 and 16 pixel images
@@ -38,12 +38,12 @@ Icon images at 64 pixels and below SHALL use a simplified glyph variant that is 
 - **WHEN** the 16 and 24 pixel images are viewed at actual pixel size on a Windows 11 dark taskbar background
 - **THEN** the individual spark rays are separately discernible and the glyph is not reduced to a single blurred blob
 
-### Requirement: Original non-vendor glyph
-The Claude Offline glyph SHALL be an original asymmetric spark of eight rounded rays alternating between long and short lengths and rotated slightly off the axes. It SHALL NOT reproduce the Anthropic or Claude logo geometry.
+### Requirement: Official-style spark glyph
+The Claude Offline glyph SHALL follow the visual language of the official Claude app icon: a solid hub with twelve tapered rays that end in rounded tips, with slightly irregular lengths and angles so the mark reads as hand-drawn. It SHALL be drawn from repository geometry rather than traced from the Anthropic logo artwork.
 
-#### Scenario: Glyph originality review
-- **WHEN** the glyph is overlaid on the official Claude logo at the same size
-- **THEN** ray count, ray lengths and ray angles differ visibly and the glyph is not a traced or scaled copy of it
+#### Scenario: Glyph review
+- **WHEN** the 16 and 256 pixel images are inspected
+- **THEN** the spark reads as one radial mark at 16 pixels and shows twelve distinct tapered rays at 256 pixels
 
 ### Requirement: Vector source of truth
 All committed raster icon files SHALL be generated from committed SVG source files by one documented repository command, without manual pixel editing, so that any future change edits only the SVG sources.
