@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="src-tauri/icons/128x128.png" width="128" height="128" alt="Claude Offline">
+  <img src="src-tauri/icons/source/app-icon.svg" width="128" height="128" alt="Claude Offline">
 </p>
 
 <h1 align="center">Claude Offline (Portable)</h1>
