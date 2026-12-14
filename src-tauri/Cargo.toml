@@ -10,10 +10,6 @@ default-run = "Claude-Offline"
 name = "Claude-Offline"
 path = "src/main.rs"
 
-
-[features]
-default = ["custom-protocol"]
-custom-protocol = ["tauri/custom-protocol"]
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
@@ -28,3 +24,7 @@ tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 tokio.workspace = true
 tokio-util.workspace = true
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]

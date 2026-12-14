@@ -1,6 +1,7 @@
 # Rust / Cargo
 /target/
 **/*.rs.bk
+src-tauri/gen/
 
 # Node / UI
 ui/node_modules/
@@ -15,11 +16,13 @@ log/*.log
 config.json
 dist/
 
-# OS & editor junk
+# Tooling, OS & editor junk
+.stitch-export/
+/.pi/goals/
+/.pi/.goals-pool-snapshot.json
 .DS_Store
 Thumbs.db
 desktop.ini
 *.swp
 .idea/
 .vscode/
-src-tauri/gen/
