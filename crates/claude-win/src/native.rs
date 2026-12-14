@@ -621,7 +621,8 @@ mod win_native {
             drive: drive_root.to_string(),
             reason: format!("Registering a package volume failed: {}", e.message()),
         };
-        pm.AddPackageVolumeAsync(&HSTRING::from(drive_root))
+        // AddPackageVolumeAsync rejects a trailing backslash ("D:\"), so pass "D:".
+        pm.AddPackageVolumeAsync(&HSTRING::from(drive_root.trim_end_matches(['\\', '/'])))
             .and_then(|op| op.get())
             .map_err(invalid)
     }
