@@ -18,14 +18,14 @@
 - **THEN** the window title bar and taskbar button show the same Claude Offline icon as the executable file in Explorer
 
 ### Requirement: Shared icon family grammar
-The icon SHALL use the family grammar shared with `chatgpt-offline`: a full-bleed rounded-square tile with 22% corner radius, a subtle vertical tile gradient, a hairline edge, and a single bold glyph centered on the tile. Claude Offline SHALL follow the official Claude app icon look: a `#DB7A5A` to `#C9694A` tile and a `#F5F0E8` glyph.
+The icon SHALL use the family grammar shared with `chatgpt-offline`: a full-bleed rounded-square tile with 22% corner radius, a subtle vertical tile gradient, a hairline edge, and a single bold glyph centered on the tile. Claude Offline SHALL follow the official Claude app icon look in a warmer, layered rendering: a `#E2865F` to `#C8664A` tile lit from the top left, a top-light/bottom-dark hairline edge, and a cream `#FFFBF4` to `#F0E3D1` glyph with a warm drop shadow.
 
 #### Scenario: Side-by-side family check
 - **WHEN** the Claude Offline and ChatGPT Offline icons are rendered next to each other at the same size on light and dark backgrounds
 - **THEN** both show identical tile shape, corner radius, highlight treatment, glyph stroke weight class and badge placement, differing only in tile color and glyph
 
 ### Requirement: Offline package badge on large sizes only
-Icon images at 128 pixels and above SHALL carry the shared offline-package badge: a solid circular chip with a down-arrow-onto-baseline mark, separated from the tile by a ring in the tile color and docked inside the lower-right corner of the tile. Images at 64 pixels and below SHALL NOT carry the badge.
+Icon images at 128 pixels and above SHALL carry the shared offline-package badge: a solid circular chip with a down-arrow-onto-baseline mark, separated from the tile by a cream ring and docked inside the lower-right corner of the tile. Images at 64 pixels and below SHALL NOT carry the badge.
 
 #### Scenario: Badge presence by size
 - **WHEN** the 256 and 128 pixel images are compared with the 64, 48, 32, 24 and 16 pixel images

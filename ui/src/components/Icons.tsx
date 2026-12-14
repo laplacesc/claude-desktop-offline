@@ -1,15 +1,8 @@
+import brandIcon from "../../../src-tauri/icons/source/app-icon-small.svg";
+
+/** Brand mark: the app icon's small-size source, so the UI and the executable icon never drift. */
 export function ClaudeSparkIcon({ className = "w-6 h-6" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
-      <rect width="24" height="24" rx="6" fill="currentColor" />
-      <path
-        d="M12 4.5v15M4.5 12h15M6.7 6.7l10.6 10.6M17.3 6.7L6.7 17.3"
-        stroke="#FAF9F5"
-        strokeWidth="2"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
+  return <img src={brandIcon} alt="" aria-hidden="true" draggable={false} className={className} />;
 }
 
 export function InstallIcon({ className = "w-4 h-4" }: { className?: string }) {

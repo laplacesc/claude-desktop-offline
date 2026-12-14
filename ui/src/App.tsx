@@ -350,7 +350,7 @@ export function App() {
     }
     return (
       <div className="h-screen flex items-center justify-center bg-[var(--surface-canvas)] text-sm text-[var(--ink-muted)] gap-2.5">
-        <ClaudeSparkIcon className="w-6 h-6 text-[var(--accent)]" />
+        <ClaudeSparkIcon className="w-6 h-6" />
         <span>Loading Claude Offline...</span>
       </div>
     );
@@ -379,7 +379,7 @@ export function App() {
       <header className="h-[52px] shrink-0 border-b border-[var(--border-hairline)] bg-[var(--surface-panel)] px-4 flex items-center justify-between gap-3">
         {/* Brand */}
         <div className="flex items-center gap-2.5 shrink-0">
-          <ClaudeSparkIcon className="w-7 h-7 text-[var(--accent)] shrink-0" />
+          <ClaudeSparkIcon className="w-7 h-7 shrink-0" />
           <div className="flex items-baseline gap-2">
             <h1 className="text-[14px] font-semibold tracking-tight text-[var(--ink-primary)] whitespace-nowrap">
               {s.appTitle}

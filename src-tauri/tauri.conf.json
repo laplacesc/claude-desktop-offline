@@ -1,17 +1,19 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Claude-Offline",
-  "version": "1.2.1",
+  "productName": "Claude Offline",
+  "version": "1.2.2",
   "identifier": "io.github.claude-desktop-offline",
   "build": {
-    "beforeDevCommand": "npm --prefix ui run dev",
+    "beforeDevCommand": "npm --prefix ../ui run dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "npm --prefix ui run build",
+    "beforeBuildCommand": "npm --prefix ../ui run build",
     "frontendDist": "../ui/dist"
   },
   "app": {
+    "withGlobalTauri": false,
     "windows": [
       {
+        "label": "main",
         "title": "Claude Offline",
         "width": 1080,
         "height": 760,
@@ -23,7 +25,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'"
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:"
     }
   },
   "bundle": {
