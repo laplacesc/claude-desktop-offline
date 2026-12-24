@@ -1,20 +1,36 @@
+# Claude Offline _(claude-desktop-offline)_
+
 <p align="center">
   <img src="src-tauri/icons/source/app-icon.svg" width="128" height="128" alt="Claude Offline">
 </p>
 
-<h1 align="center">Claude Offline (Portable)</h1>
+[![standard-readme compliant](https://img.shields.io/badge/readme%20style-standard-brightgreen.svg)](https://github.com/RichardLitt/standard-readme)
 
-English | [简体中文](README.zh-CN.md)
+Portable Windows offline installer and manager for Claude Desktop
 
-A portable offline installer, migration, official package downloader and safe uninstall tool for Claude Desktop on Windows, built with **Tauri 2 + Rust + native WinRT/Win32 APIs**.
+English | [简体中文](README.zh.md)
+
+A portable offline installer, migration, official package downloader and safe uninstall tool for Claude Desktop on Windows, built with **Tauri 2 + Rust + native WinRT/Win32 APIs**. The Rust package is named `claude-offline`, not `claude-desktop-offline`.
 
 No installation and no PowerShell execution policy setup: extract it to a USB drive or an intranet share and run it. A full command-line (CLI) mode is also included for silent deployment and automated operations.
 
 > **Related project**: Looking for the same kind of portable offline installer for **ChatGPT Desktop**? See the sister project [**ChatGPT Offline**](https://github.com/laplacesc/chatgpt-offline): a portable single-file tool with the same Tauri 2 + Rust native WinRT/Win32 architecture for offline installation, cross-drive migration, official package download and safe uninstall of the ChatGPT desktop app.
 
----
+## Table of Contents
 
-## Core features
+- [Background](#background)
+- [Install](#install)
+- [Usage](#usage)
+- [Portable directory layout](#portable-directory-layout)
+- [Troubleshooting](#troubleshooting)
+- [Repository layout](#repository-layout)
+- [Maintainers](#maintainers)
+- [Contributing](#contributing)
+- [License](#license)
+
+## Background
+
+### Core features
 
 - **Truly portable (Portable-First)**: a single `Claude-Offline.exe`. Packages, config and logs are stored next to the program by default (`./pkg`, `./config.json`, `./log`). If the media is read-only (such as a read-only USB drive or optical disc), it automatically falls back to `%TEMP%\Claude-Offline\` with a notice in the UI, without blocking startup (`./pkg` is still read from next to the program first).
 - **Zero external script dependencies**: pure Rust calling native Windows WinRT/Win32 APIs (`PackageManager`, `WinVerifyTrust`, `OpenSCManagerW` and others), with no more PowerShell 5.1/7 differences, console mojibake or execution policy restrictions.
@@ -27,21 +43,42 @@ No installation and no PowerShell execution policy setup: extract it to a USB dr
 - **Secure two-stage official package downloader**: explicitly resolves the `307 Location` of `https://claude.ai/api/desktop/win32/{x64|arm64}/msix/latest/redirect` to `downloads.claude.ai`, sends a `HEAD` request to the target URL for `Content-Length` and the hexadecimal MD5 `ETag`, then downloads, verifies the signature and atomically writes to `./pkg`.
 - **Bilingual desktop workbench UI and unified icon family**: uses the **Anthropic Warm Paper Craft (warm terracotta `#D97757` / `#E08364`)** desktop workbench layout: a global top bar with live host status, a portable mode card pinned in the left sidebar, a window-wide `.msix` / `.msixbundle` drag-and-drop overlay, a fixed bottom action bar and an expandable 6-step task drawer. Supports live `zh-CN` / `en-US` switching and System/Light/Dark themes, with no external CDN font dependencies. The app icon shares the rounded-square and offline package badge family syntax with the sister project `ChatGPT Offline`, embeds a 7-layer 16–256px RGBA ICO and is generated deterministically from SVG source files.
 
----
+## Install
 
-## Portable directory layout
+Download the portable package for your architecture (`Claude-Offline-win-x64.zip` or `Claude-Offline-win-arm64.zip`) from [GitHub Releases](https://github.com/laplacesc/claude-desktop-offline/releases), check it against `SHA256SUMS.txt` and extract it. Using the GitHub CLI for x64:
 
-```text
-Claude-Offline-portable/
-├── Claude-Offline.exe   # Main program (no arguments starts the GUI, a subcommand runs the CLI)
-├── pkg/                 # Offline package directory (auto-detected by priority: Claude-<arch>.msix → Claude.msix → newest .msix)
-├── log/                 # Timestamped diagnostic log for each install/uninstall
-└── config.json          # Portable preferences (language, theme, last selected install drive)
+```powershell
+gh release download --repo laplacesc/claude-desktop-offline --pattern Claude-Offline-win-x64.zip --pattern SHA256SUMS.txt
+Get-FileHash .\Claude-Offline-win-x64.zip -Algorithm SHA256
+Expand-Archive .\Claude-Offline-win-x64.zip -DestinationPath .\Claude-Offline
 ```
 
----
+### Build from source
 
-## Graphical interface (GUI)
+Requirements: Windows 10 (19041+) / Windows 11, Rust 1.85+ (MSVC toolchain), Node.js 22+.
+
+```powershell
+# 1. Build the frontend static assets
+cd ui
+npm ci
+npm run build
+cd ..
+
+# 2. Run the Rust unit and contract tests
+cargo test --workspace --locked
+
+# 3. Build the single-file portable executable (x64)
+cargo build --release --locked --target x86_64-pc-windows-msvc -p claude-offline
+# Output: target\x86_64-pc-windows-msvc\release\Claude-Offline.exe
+```
+
+> Note: `src-tauri/Cargo.toml` enables the `custom-protocol` feature by default to embed the `ui/dist` static assets into the single-file portable build (so run `npm --prefix ui run build` first). To debug with frontend hot reload locally, start `npm --prefix ui run dev`, then use `cargo run -p claude-offline --no-default-features` to connect to `http://localhost:1420`.
+>
+> Icons: after editing `src-tauri/icons/source/*.svg`, run `npm --prefix ui run icons` to regenerate `src-tauri/icons/*` (PNG and ICO), then rebuild.
+
+## Usage
+
+### Graphical interface (GUI)
 
 Double-click `Claude-Offline.exe`. The top status bar shows the installed version, Windows version and architecture, administrator rights, sideloading status and the language/theme switches; the bottom of the left sidebar keeps the portable mode card and the `./pkg` shortcut:
 
@@ -50,7 +87,7 @@ Double-click `Claude-Offline.exe`. The top status bar shows the installed versio
 3. **Uninstall & Cleanup**: a 5-item live inventory at the top shows the MSIX package, all-user provisioning, `CoworkVMService`, legacy Squirrel and owned running processes. By default only related processes are safely terminated (excluding `claude-code-helper`); separate sections show 3 high-risk cleanup items that are unchecked by default (app data, `~/.claude` marked as high risk, detected `ANTHROPIC_*` environment variables) and the safety boundary notes.
 4. **Logs & Diagnostics**: a full-height two-pane diagnostic workbench. The left pane has file name search and operation type tags (Install/Uninstall/Download); the right pane has `All`/`INFO`/`WARN`/`ERROR` level filters, keyword search in the log body, word wrap, line numbers and level coloring, one-click copy of the log body and the full diagnostic summary, automatic reload of the open log on refresh, and shortcuts to open `pkg/` and `log/`.
 
-### Screenshots
+#### Screenshots
 
 | Install & Update (Light) | Install & Update (Dark) |
 |---|---|
@@ -64,9 +101,7 @@ Double-click `Claude-Offline.exe`. The top status bar shows the installed versio
 
 ![Run Logs & Diagnostics](docs/screenshots/logs.png)
 
----
-
-## Command-line (CLI) mode
+### CLI
 
 Call the same `Claude-Offline.exe` from PowerShell / CMD (it attaches to the parent console automatically and supports `--json` output):
 
@@ -90,7 +125,15 @@ Call the same `Claude-Offline.exe` from PowerShell / CMD (it attaches to the par
 .\Claude-Offline.exe uninstall --force --remove-user-data --remove-cli-config --clean-env-vars
 ```
 
----
+## Portable directory layout
+
+```text
+Claude-Offline-portable/
+├── Claude-Offline.exe   # Main program (no arguments starts the GUI, a subcommand runs the CLI)
+├── pkg/                 # Offline package directory (auto-detected by priority: Claude-<arch>.msix → Claude.msix → newest .msix)
+├── log/                 # Timestamped diagnostic log for each install/uninstall
+└── config.json          # Portable preferences (language, theme, last selected install drive)
+```
 
 ## Troubleshooting
 
@@ -98,8 +141,6 @@ Call the same `Claude-Offline.exe` from PowerShell / CMD (it attaches to the par
 - **`0x80073CF6` or service status `1072` (Marked for Delete)**: the old `CoworkVMService` or Windows Servicing is waiting for a reboot; reboot Windows first, then run the installation again.
 - **`0x80073CF9` / not enough space on the system or target drive**: migration to a non-system drive requires at least `3 GiB` (`3,221,225,472` bytes) free on the target fixed NTFS partition.
 - **Running from read-only media**: when the directory containing `Claude-Offline.exe` is not writable, `pkg/` is still read from next to the executable, and logs and config are written to `%TEMP%\Claude-Offline\` automatically.
-
----
 
 ## Repository layout
 
@@ -112,33 +153,14 @@ Call the same `Claude-Offline.exe` from PowerShell / CMD (it attaches to the par
 └── .github/workflows/  # Windows x64 / arm64 automated test and portable package build/release pipeline
 ```
 
----
+## Maintainers
 
-## Build from source
+[@laplacesc](https://github.com/laplacesc)
 
-Requirements: Windows 10 (19041+) / Windows 11, Rust 1.85+ (MSVC toolchain), Node.js 22+.
+## Contributing
 
-```powershell
-# 1. Build the frontend static assets
-cd ui
-npm ci
-npm run build
-cd ..
-
-# 2. Run the Rust unit and contract tests
-cargo test --workspace --locked
-
-# 3. Build the single-file portable executable (x64)
-cargo build --release --locked --target x86_64-pc-windows-msvc -p claude-offline
-# Output: target\x86_64-pc-windows-msvc\release\Claude-Offline.exe
-```
-
-> Note: `src-tauri/Cargo.toml` enables the `custom-protocol` feature by default to embed the `ui/dist` static assets into the single-file portable build (so run `npm --prefix ui run build` first). To debug with frontend hot reload locally, start `npm --prefix ui run dev`, then use `cargo run -p claude-offline --no-default-features` to connect to `http://localhost:1420`.
->
-> Icons: after editing `src-tauri/icons/source/*.svg`, run `npm --prefix ui run icons` to regenerate `src-tauri/icons/*` (PNG and ICO), then rebuild.
-
----
+Ask questions in [GitHub issues](https://github.com/laplacesc/claude-desktop-offline/issues). Pull requests are accepted; CI builds the frontend, runs `cargo test --workspace --locked` and `cargo clippy --workspace --all-targets --locked -- -D warnings`, and builds the x64 and arm64 executables.
 
 ## License
 
-See [LICENSE](LICENSE).
+[MIT](LICENSE) © laplacesc
