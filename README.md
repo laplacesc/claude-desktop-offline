@@ -4,139 +4,141 @@
 
 <h1 align="center">Claude Offline (Portable)</h1>
 
-一个基于 **Tauri 2 + Rust + WinRT/Win32 原生 API** 构建的 Windows 便携版 Claude Desktop 离线安装、迁移、官方包下载与安全卸载工具。
+English | [简体中文](README.zh-CN.md)
 
-无需安装、无需配置 PowerShell 执行策略，解压即可放进 U 盘或内网共享目录直接运行；同时保留完整的命令行（CLI）模式，方便静默部署与自动化运维。
+A portable offline installer, migration, official package downloader and safe uninstall tool for Claude Desktop on Windows, built with **Tauri 2 + Rust + native WinRT/Win32 APIs**.
 
-> **相关项目**：需要 **ChatGPT Desktop** 同款便携离线安装器？欢迎查看姊妹项目 [**ChatGPT Offline**](https://github.com/laplacesc/chatgpt-offline) —— 同样基于 Tauri 2 + Rust 原生 WinRT/Win32 架构的绿色单文件 ChatGPT 桌面端离线安装、跨盘迁移、官方包下载与安全卸载工具。
+No installation and no PowerShell execution policy setup: extract it to a USB drive or an intranet share and run it. A full command-line (CLI) mode is also included for silent deployment and automated operations.
 
----
-
-## 核心特性
-
-- **真正便携（Portable-First）**：单文件 `Claude-Offline.exe`，安装包、配置、日志默认存储在程序同级目录（`./pkg`、`./config.json`、`./log`）；若所在介质只读（如只读 U 盘或光盘），自动降级到 `%TEMP%\Claude-Offline\` 并在界面提示，不阻塞启动（`./pkg` 仍优先从程序同级目录读取）。
-- **零外部脚本依赖**：纯 Rust 调用 Windows 原生 WinRT/Win32 API（`PackageManager`、`WinVerifyTrust`、`OpenSCManagerW` 等），彻底告别 PowerShell 5.1/7 差异、控制台乱码与执行策略限制。
-- **严格安全与信任基线**：
-  - **EV 发布者签名固定**：强制验证 `AppxManifest.xml`（`Name="Claude"`、`Family="Claude_pzs8sxrjxfjjc"`）与 Windows Authenticode 签名及固定 **Anthropic, PBC** EV 证书主体（通过 X.500 RDN 规范化兼容 `CertNameToStrW` 顺序与逗号格式差异）。
-  - **安全 UAC 提权通道**：检测到需要管理员权限（如注册 `CoworkVMService` 系统服务或卸载清理）时自动弹出单次 UAC 提权工作进程，通过限制 ACL 的命名管道实时回传进度。
-  - **原地降级不丢数据**：使用 `ForceUpdateFromAnyVersion` 原地部署，绝不在降级失败时卸载用户现有版本。
-  - **自定义 NTFS 盘符迁移**：支持在任意剩余空间 `>= 3.00 GiB`（`3,221,225,472` 字节精确判定）的固定 NTFS 盘符上安装或迁移（若目标盘尚未注册包卷将自动调用 `AddPackageVolumeAsync` 创建），并支持无外部 License 的全用户预置（`ProvisionPackageForAllUsersAsync`）。
-  - **精准进程与服务清理**：卸载依次移除 MSIX 包、全用户预置、`CoworkVMService` 服务（删除后轮询 SCM 确认返回 `1060` 不存在）及孤立注册表项、遗留 Squirrel（`%LOCALAPPDATA%\AnthropicClaude`，带超时保护防挂死）安装与 4 个执行别名；终止自有进程时明确排除 `claude-code-helper`，默认保留 `~/.claude`、应用数据、`ANTHROPIC_*` 环境变量与外部防火墙规则（均提供可选清理开关）。
-- **官方包两段式安全下载器**：显式解析 `https://claude.ai/api/desktop/win32/{x64|arm64}/msix/latest/redirect` 的 `307 Location` 至 `downloads.claude.ai`，对目标 URL 执行 `HEAD` 查询获取 `Content-Length` 与十六进制 MD5 `ETag`，下载并完成签名校验后原子落盘至 `./pkg`。
-- **桌面工作台双语界面与统一图标家族**：采用 **Anthropic Warm Paper Craft（暖陶土 `#D97757` / `#E08364`）** 桌面工作台布局——全局顶栏实时展示宿主机状态、左侧导航栏常驻便携模式卡片、窗口级 `.msix` / `.msixbundle` 拖放遮罩识别、底部固定操作栏与可展开 6 步任务抽屉；支持实时 `zh-CN` / `en-US` 与跟随系统/浅色/深色三态主题切换，零外部 CDN 字体依赖。应用图标与姊妹项目 `ChatGPT Offline` 共享圆角方块与离线包角标家族语法，内嵌 16–256px 7 层 RGBA ICO 并由 SVG 源文件确定性生成。
+> **Related project**: Looking for the same kind of portable offline installer for **ChatGPT Desktop**? See the sister project [**ChatGPT Offline**](https://github.com/laplacesc/chatgpt-offline): a portable single-file tool with the same Tauri 2 + Rust native WinRT/Win32 architecture for offline installation, cross-drive migration, official package download and safe uninstall of the ChatGPT desktop app.
 
 ---
 
-## 便携目录结构
+## Core features
+
+- **Truly portable (Portable-First)**: a single `Claude-Offline.exe`. Packages, config and logs are stored next to the program by default (`./pkg`, `./config.json`, `./log`). If the media is read-only (such as a read-only USB drive or optical disc), it automatically falls back to `%TEMP%\Claude-Offline\` with a notice in the UI, without blocking startup (`./pkg` is still read from next to the program first).
+- **Zero external script dependencies**: pure Rust calling native Windows WinRT/Win32 APIs (`PackageManager`, `WinVerifyTrust`, `OpenSCManagerW` and others), with no more PowerShell 5.1/7 differences, console mojibake or execution policy restrictions.
+- **Strict security and trust baseline**:
+  - **Pinned EV publisher signature**: enforces verification of `AppxManifest.xml` (`Name="Claude"`, `Family="Claude_pzs8sxrjxfjjc"`), the Windows Authenticode signature and the pinned **Anthropic, PBC** EV certificate subject (X.500 RDN normalization handles the order and comma format differences of `CertNameToStrW`).
+  - **Secure UAC elevation channel**: when administrator rights are needed (such as registering the `CoworkVMService` system service or uninstall cleanup), a single UAC-elevated worker process is launched automatically and streams progress back over an ACL-restricted named pipe.
+  - **In-place downgrade without data loss**: deploys in place with `ForceUpdateFromAnyVersion` and never uninstalls the user's existing version when a downgrade fails.
+  - **Migration to a custom NTFS drive**: install or migrate to any fixed NTFS drive with `>= 3.00 GiB` free (checked exactly against `3,221,225,472` bytes; if the target drive has no registered package volume yet, `AddPackageVolumeAsync` is called to create one), with all-user provisioning without an external license (`ProvisionPackageForAllUsersAsync`).
+  - **Precise process and service cleanup**: uninstall removes, in order, the MSIX package, all-user provisioning, the `CoworkVMService` service (SCM is polled after deletion to confirm it returns `1060`, not found) and orphaned registry entries, the legacy Squirrel install (`%LOCALAPPDATA%\AnthropicClaude`, with timeout protection against hangs) and 4 execution aliases. `claude-code-helper` is explicitly excluded when terminating owned processes, and `~/.claude`, app data, `ANTHROPIC_*` environment variables and external firewall rules are kept by default (each has an optional cleanup switch).
+- **Secure two-stage official package downloader**: explicitly resolves the `307 Location` of `https://claude.ai/api/desktop/win32/{x64|arm64}/msix/latest/redirect` to `downloads.claude.ai`, sends a `HEAD` request to the target URL for `Content-Length` and the hexadecimal MD5 `ETag`, then downloads, verifies the signature and atomically writes to `./pkg`.
+- **Bilingual desktop workbench UI and unified icon family**: uses the **Anthropic Warm Paper Craft (warm terracotta `#D97757` / `#E08364`)** desktop workbench layout: a global top bar with live host status, a portable mode card pinned in the left sidebar, a window-wide `.msix` / `.msixbundle` drag-and-drop overlay, a fixed bottom action bar and an expandable 6-step task drawer. Supports live `zh-CN` / `en-US` switching and System/Light/Dark themes, with no external CDN font dependencies. The app icon shares the rounded-square and offline package badge family syntax with the sister project `ChatGPT Offline`, embeds a 7-layer 16–256px RGBA ICO and is generated deterministically from SVG source files.
+
+---
+
+## Portable directory layout
 
 ```text
 Claude-Offline-portable/
-├── Claude-Offline.exe   # 主程序（无参启动 GUI，带子命令运行 CLI）
-├── pkg/                 # 离线安装包目录（按 Claude-<arch>.msix → Claude.msix → 最新 .msix 优先级自动识别）
-├── log/                 # 每次安装/卸载的带时间戳诊断日志
-└── config.json          # 便携偏好设置（语言、主题、上次选择的安装盘符）
+├── Claude-Offline.exe   # Main program (no arguments starts the GUI, a subcommand runs the CLI)
+├── pkg/                 # Offline package directory (auto-detected by priority: Claude-<arch>.msix → Claude.msix → newest .msix)
+├── log/                 # Timestamped diagnostic log for each install/uninstall
+└── config.json          # Portable preferences (language, theme, last selected install drive)
 ```
 
 ---
 
-## 图形界面（GUI）使用
+## Graphical interface (GUI)
 
-双击运行 `Claude-Offline.exe`，顶部状态栏全局展示已安装版本、Windows 版本与架构、管理员权限、旁加载状态及语言/主题切换，左侧导航栏底部常驻便携模式与 `./pkg` 快捷入口：
+Double-click `Claude-Offline.exe`. The top status bar shows the installed version, Windows version and architecture, administrator rights, sideloading status and the language/theme switches; the bottom of the left sidebar keeps the portable mode card and the `./pkg` shortcut:
 
-1. **安装与更新（Install & Update）**：支持窗口任意区域拖入或浏览 `.msix`/`.msixbundle` 安装包，自动校验 Anthropic EV 签名、版本关系（全新安装/升级/重装/降级）与 `CoworkVMService` 提权需求；在带容量进度条与「已安装于此盘」标识的 NTFS 盘符卡中选择目标盘符，并通过底部可展开的 6 步任务抽屉实时查看进度与 `HRESULT` 错误说明。
-2. **下载安装包（Download）**：选择 `x64` 或 `arm64` 架构（自动标注本机推荐架构），展示官方重定向通道与 4 项实时遥测（已下载、速率、预计剩余、校验阶段），完成校验后可一键「前往安装」。
-3. **卸载与清理（Uninstall & Cleanup）**：顶部 5 项实时资产清单展示 MSIX 应用包、全用户预置、`CoworkVMService`、遗留 Squirrel 与自有运行进程；默认仅安全终止关联进程（排除 `claude-code-helper`），并分区展示 3 项默认不勾选的高风险清理项（应用数据、`~/.claude` 标注高风险、已探测的 `ANTHROPIC_*` 环境变量）与安全边界说明。
-4. **运行日志（Logs & Diagnostics）**：满高左右分栏诊断工作台，左侧支持文件名检索与操作类型标签（安装/卸载/下载），右侧提供 `全部`/`INFO`/`WARN`/`ERROR` 级别过滤、日志正文关键词搜索、自动换行、行号与级别着色、一键复制日志正文与完整诊断摘要，刷新自动重载当前打开日志，以及快捷打开 `pkg/` 与 `log/` 目录。
+1. **Install & Update**: drag a `.msix`/`.msixbundle` package anywhere onto the window or browse for one; the Anthropic EV signature, version relationship (fresh install/upgrade/reinstall/downgrade) and `CoworkVMService` elevation requirement are checked automatically. Pick the target drive from the NTFS drive cards, which have capacity bars and an "Installed Here" mark, and follow live progress and `HRESULT` error explanations in the expandable 6-step task drawer at the bottom.
+2. **Download MSIX**: choose the `x64` or `arm64` architecture (the recommended one for this machine is marked). Shows the official redirect channel and 4 live telemetry items (downloaded, speed, estimated time remaining, verification phase); after verification, one click on "Go to Install".
+3. **Uninstall & Cleanup**: a 5-item live inventory at the top shows the MSIX package, all-user provisioning, `CoworkVMService`, legacy Squirrel and owned running processes. By default only related processes are safely terminated (excluding `claude-code-helper`); separate sections show 3 high-risk cleanup items that are unchecked by default (app data, `~/.claude` marked as high risk, detected `ANTHROPIC_*` environment variables) and the safety boundary notes.
+4. **Logs & Diagnostics**: a full-height two-pane diagnostic workbench. The left pane has file name search and operation type tags (Install/Uninstall/Download); the right pane has `All`/`INFO`/`WARN`/`ERROR` level filters, keyword search in the log body, word wrap, line numbers and level coloring, one-click copy of the log body and the full diagnostic summary, automatic reload of the open log on refresh, and shortcuts to open `pkg/` and `log/`.
 
-### 界面截图
+### Screenshots
 
-| 安装与更新（浅色） | 安装与更新（深色） |
+| Install & Update (Light) | Install & Update (Dark) |
 |---|---|
-| ![安装与更新（浅色）](docs/screenshots/install.png) | ![安装与更新（深色）](docs/screenshots/install-dark.png) |
+| ![Install & Update (Light)](docs/screenshots/install.png) | ![Install & Update (Dark)](docs/screenshots/install-dark.png) |
 
-| 官方包下载 | 卸载与清理 |
+| Download | Uninstall & Cleanup |
 |---|---|
-| ![官方包下载](docs/screenshots/download.png) | ![卸载与清理](docs/screenshots/uninstall.png) |
+| ![Download](docs/screenshots/download.png) | ![Uninstall & Cleanup](docs/screenshots/uninstall.png) |
 
-**运行日志与诊断**
+**Run Logs & Diagnostics**
 
-![运行日志与诊断](docs/screenshots/logs.png)
+![Run Logs & Diagnostics](docs/screenshots/logs.png)
 
 ---
 
-## 命令行（CLI）模式
+## Command-line (CLI) mode
 
-在 PowerShell / CMD 中直接调用同一个 `Claude-Offline.exe`（自动附加父控制台，支持 `--json` 输出）：
+Call the same `Claude-Offline.exe` from PowerShell / CMD (it attaches to the parent console automatically and supports `--json` output):
 
 ```powershell
-# 查看系统环境、已安装版本、CoworkVMService、Squirrel 与挂起重启状态
+# Show the system environment, installed version, CoworkVMService, Squirrel and pending reboot status
 .\Claude-Offline.exe status --json
 
-# 下载官方最新 MSIX 至便携 ./pkg 目录
+# Download the latest official MSIX to the portable ./pkg directory
 .\Claude-Offline.exe download --arch x64
 
-# 安装或迁移到指定 NTFS 盘符（例如 D:）
+# Install or migrate to a specific NTFS drive (e.g. D:)
 .\Claude-Offline.exe install --package .\pkg\Claude.msix --drive D:
 
-# 原地降级或强制重装
+# In-place downgrade or forced reinstall
 .\Claude-Offline.exe install --package .\pkg\Claude.msix --allow-downgrade
 
-# 安全卸载（默认保留用户数据、CLI 配置与防火墙规则）
+# Safe uninstall (keeps user data, CLI config and firewall rules by default)
 .\Claude-Offline.exe uninstall --force
 
-# 彻底卸载并移除用户数据、CLI 配置与环境变量
+# Full uninstall, also removing user data, CLI config and environment variables
 .\Claude-Offline.exe uninstall --force --remove-user-data --remove-cli-config --clean-env-vars
 ```
 
 ---
 
-## 常见问题排查
+## Troubleshooting
 
-- **`0x80073D28` / 服务提权失败**：Claude Desktop 清单声明了 `CoworkVMService`（`windows.service`），必须使用管理员权限部署；请确认 UAC 弹窗已允许提权。
-- **`0x80073CF6` 或服务状态 `1072`（Marked for Delete）**：旧版 `CoworkVMService` 或 Windows Servicing 处于挂起重启状态；请先重启 Windows 后再重新运行安装。
-- **`0x80073CF9` / 系统盘或目标盘空间不足**：非系统盘迁移要求目标固定 NTFS 分区至少保留 `3 GiB`（`3,221,225,472` 字节）可用空间。
-- **只读介质运行**：当 `Claude-Offline.exe` 所在目录不可写时，`pkg/` 仍从可执行文件旁读取，日志与配置自动写入 `%TEMP%\Claude-Offline\`。
+- **`0x80073D28` / service elevation failed**: the Claude Desktop manifest declares `CoworkVMService` (`windows.service`), which must be deployed with administrator rights; make sure you allowed elevation in the UAC prompt.
+- **`0x80073CF6` or service status `1072` (Marked for Delete)**: the old `CoworkVMService` or Windows Servicing is waiting for a reboot; reboot Windows first, then run the installation again.
+- **`0x80073CF9` / not enough space on the system or target drive**: migration to a non-system drive requires at least `3 GiB` (`3,221,225,472` bytes) free on the target fixed NTFS partition.
+- **Running from read-only media**: when the directory containing `Claude-Offline.exe` is not writable, `pkg/` is still read from next to the executable, and logs and config are written to `%TEMP%\Claude-Offline\` automatically.
 
 ---
 
-## 仓库架构
+## Repository layout
 
 ```text
 ├── crates/
-│   ├── claude-core/    # 纯 Rust 领域逻辑（便携路径、MSIX 解析与 EV 信任策略、下载器、状态机、错误码）
-│   └── claude-win/     # Windows 原生 WinRT/Win32 适配层与 ACL 限权命名管道 UAC 提权 Worker
-├── src-tauri/          # Tauri 2 桌面宿主、IPC 命令与 clap CLI 入口
-├── ui/                 # React 19 + TypeScript + Tailwind v4 桌面工作台前端
-└── .github/workflows/  # Windows x64 / arm64 自动测试与便携包构建发布流水线
+│   ├── claude-core/    # Pure Rust domain logic (portable paths, MSIX parsing and EV trust policy, downloader, state machine, error codes)
+│   └── claude-win/     # Native Windows WinRT/Win32 adapter layer and ACL-restricted named pipe UAC elevation worker
+├── src-tauri/          # Tauri 2 desktop host, IPC commands and clap CLI entry point
+├── ui/                 # React 19 + TypeScript + Tailwind v4 desktop workbench frontend
+└── .github/workflows/  # Windows x64 / arm64 automated test and portable package build/release pipeline
 ```
 
 ---
 
-## 从源码构建
+## Build from source
 
-环境要求：Windows 10 (19041+) / Windows 11、Rust 1.85+（MSVC 工具链）、Node.js 22+。
+Requirements: Windows 10 (19041+) / Windows 11, Rust 1.85+ (MSVC toolchain), Node.js 22+.
 
 ```powershell
-# 1. 构建前端静态资源
+# 1. Build the frontend static assets
 cd ui
 npm ci
 npm run build
 cd ..
 
-# 2. 运行 Rust 单元测试与契约测试
+# 2. Run the Rust unit and contract tests
 cargo test --workspace --locked
 
-# 3. 构建单文件便携版可执行文件（x64）
+# 3. Build the single-file portable executable (x64)
 cargo build --release --locked --target x86_64-pc-windows-msvc -p claude-offline
-# 产物位于: target\x86_64-pc-windows-msvc\release\Claude-Offline.exe
+# Output: target\x86_64-pc-windows-msvc\release\Claude-Offline.exe
 ```
 
-> 说明：`src-tauri/Cargo.toml` 默认启用 `custom-protocol` 特性以将 `ui/dist` 静态资源内嵌进单文件便携版（因此需先执行 `npm --prefix ui run build`）。若在本地调试前端热更新，可先启动 `npm --prefix ui run dev`，再用 `cargo run -p claude-offline --no-default-features` 连接 `http://localhost:1420`。
+> Note: `src-tauri/Cargo.toml` enables the `custom-protocol` feature by default to embed the `ui/dist` static assets into the single-file portable build (so run `npm --prefix ui run build` first). To debug with frontend hot reload locally, start `npm --prefix ui run dev`, then use `cargo run -p claude-offline --no-default-features` to connect to `http://localhost:1420`.
 >
-> 图标：修改 `src-tauri/icons/source/*.svg` 后，执行 `npm --prefix ui run icons` 重新生成 `src-tauri/icons/*`（PNG 与 ICO），再重新构建。
+> Icons: after editing `src-tauri/icons/source/*.svg`, run `npm --prefix ui run icons` to regenerate `src-tauri/icons/*` (PNG and ICO), then rebuild.
 
 ---
 
-## 许可证
+## License
 
-详见 [LICENSE](LICENSE)。
+See [LICENSE](LICENSE).

@@ -69,6 +69,7 @@ jobs:
             New-Item -ItemType Directory -Force -Path "$stage/pkg" | Out-Null
             Copy-Item "target/$($arch.target)/release/Claude-Offline.exe" "$stage/Claude-Offline.exe"
             Copy-Item "README.md" "$stage/README.md"
+            Copy-Item "README.zh-CN.md" "$stage/README.zh-CN.md"
             Copy-Item "LICENSE" "$stage/LICENSE"
 
             $zipPath = Join-Path (Resolve-Path dist) "Claude-Offline-win-$($arch.name).zip"
