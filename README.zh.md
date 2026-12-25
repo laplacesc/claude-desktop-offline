@@ -45,12 +45,12 @@ Claude Desktop 的 Windows 便携版离线安装与管理工具
 
 ## 安装
 
-从 [GitHub Releases](https://github.com/laplacesc/claude-desktop-offline/releases) 下载对应架构的便携包（`Claude-Offline-win-x64.zip` 或 `Claude-Offline-win-arm64.zip`），用 `SHA256SUMS.txt` 校验后解压。以下为使用 GitHub CLI 获取 x64 版本：
+从 [GitHub Releases](https://github.com/laplacesc/claude-desktop-offline/releases) 下载对应架构的便携包（`claude-offline_<version>_windows_amd64.zip` 或 `claude-offline_<version>_windows_arm64.zip`），用 `claude-offline_<version>_checksums.txt` 校验后解压。以下为使用 GitHub CLI 获取 x64 版本：
 
 ```powershell
-gh release download --repo laplacesc/claude-desktop-offline --pattern Claude-Offline-win-x64.zip --pattern SHA256SUMS.txt
-Get-FileHash .\Claude-Offline-win-x64.zip -Algorithm SHA256
-Expand-Archive .\Claude-Offline-win-x64.zip -DestinationPath .\Claude-Offline
+gh release download --repo laplacesc/claude-desktop-offline --pattern 'claude-offline_*_windows_amd64.zip' --pattern 'claude-offline_*_checksums.txt'
+Get-FileHash .\claude-offline_*_windows_amd64.zip -Algorithm SHA256
+Expand-Archive (Get-Item .\claude-offline_*_windows_amd64.zip) -DestinationPath .\Claude-Offline
 ```
 
 ### 从源码构建

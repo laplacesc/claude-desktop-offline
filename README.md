@@ -45,12 +45,12 @@ No installation and no PowerShell execution policy setup: extract it to a USB dr
 
 ## Install
 
-Download the portable package for your architecture (`Claude-Offline-win-x64.zip` or `Claude-Offline-win-arm64.zip`) from [GitHub Releases](https://github.com/laplacesc/claude-desktop-offline/releases), check it against `SHA256SUMS.txt` and extract it. Using the GitHub CLI for x64:
+Download the portable package for your architecture (`claude-offline_<version>_windows_amd64.zip` or `claude-offline_<version>_windows_arm64.zip`) from [GitHub Releases](https://github.com/laplacesc/claude-desktop-offline/releases), check it against `claude-offline_<version>_checksums.txt` and extract it. Using the GitHub CLI for x64:
 
 ```powershell
-gh release download --repo laplacesc/claude-desktop-offline --pattern Claude-Offline-win-x64.zip --pattern SHA256SUMS.txt
-Get-FileHash .\Claude-Offline-win-x64.zip -Algorithm SHA256
-Expand-Archive .\Claude-Offline-win-x64.zip -DestinationPath .\Claude-Offline
+gh release download --repo laplacesc/claude-desktop-offline --pattern 'claude-offline_*_windows_amd64.zip' --pattern 'claude-offline_*_checksums.txt'
+Get-FileHash .\claude-offline_*_windows_amd64.zip -Algorithm SHA256
+Expand-Archive (Get-Item .\claude-offline_*_windows_amd64.zip) -DestinationPath .\Claude-Offline
 ```
 
 ### Build from source
